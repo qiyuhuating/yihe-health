@@ -55,6 +55,14 @@ func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string
 	default:
 		t.Fatal("unknown storage tuning arm")
 	}
+	if mode := os.Getenv("MIXED_GROUP_MICRO_DELAY"); mode != "" {
+		if arm != "combined" || os.Getenv("MIXED_STORAGE_PREALLOCATE") != "reserve" || (mode != "on" && mode != "off") {
+			t.Fatal("micro delay requires reserved combined fixture")
+		}
+		if mode == "on" {
+			expectedDelay, expectedThreshold = 25, 4
+		}
+	}
 	if initialize != expectedInit || cache != expectedCache || delay != expectedDelay || threshold != expectedThreshold {
 		t.Fatalf("unexpected settings init=%d cache=%d delay=%d threshold=%d", initialize, cache, delay, threshold)
 	}

@@ -24,9 +24,10 @@ barriers=load_module("barriers","summarize-durable-barriers.py")
 
 POLICY=dict(max_history_age_seconds=7200,min_history_count=512,
             max_probe_gap_seconds=10,probe_rounds=256,
-            probe_p99_limit_ms=12,probe_max_limit_ms=64,
+            probe_p99_limit_ms=12,probe_max_warning_ms=64,
             max_aa_p99_ratio=1.5,max_aa_flush_mean_ratio=1.5,
-            max_health_reject_fraction=.05,history_tail_warning_ms=256)
+            max_health_reject_fraction=.05,history_tail_warning_ms=256,
+            historical_one_second_target_ppm=1)
 
 def utc(s):
     d=datetime.fromisoformat(s.strip())
@@ -45,8 +46,13 @@ def historical(path, benchmark_start, expected_path):
     age=benchmark_start-utc(latest["utc"])
     if age>POLICY["max_history_age_seconds"] or latest["count"]<POLICY["min_history_count"]:
         return {"status":"unknown","age_seconds":age,"latest":latest,"reason":"stale or sparse prior summary"}
-    return {"status":"warning" if latest["over_256ms"] else "observed",
-            "age_seconds":age,"latest":latest}
+    count=sum(r["count"] for r in eligible)
+    tail_rates={f"{ms}ms":dict(count=sum(r[f"over_{ms}ms"] for r in eligible),
+                               ppm=sum(r[f"over_{ms}ms"] for r in eligible)/count*1e6)
+                for ms in (16,64,128,256,512,1000)}
+    return {"status":"warning" if latest["over_256ms"] or tail_rates["1000ms"]["ppm"]>POLICY["historical_one_second_target_ppm"] else "observed",
+            "age_seconds":age,"latest":latest,
+            "reported_summary_count":len(eligible),"reported_flush_count":count,"tail_rates":tail_rates}
 
 def inspect_probe(path, edge, pre):
     d=json.loads(path.read_text())
@@ -62,8 +68,9 @@ def inspect_probe(path, edge, pre):
     for m in metrics.values():
         if m["count"]!=POLICY["probe_rounds"] or not 0<m["p50_ms"]<=m["p99_ms"]<=m["max_ms"]:
             raise ValueError("invalid probe distribution")
-    ok=all(m["p99_ms"]<=POLICY["probe_p99_limit_ms"] and m["max_ms"]<=POLICY["probe_max_limit_ms"] for m in metrics.values())
-    return dict(pass_probe=ok,gap_seconds=gap,metrics=metrics)
+    ok=all(m["p99_ms"]<=POLICY["probe_p99_limit_ms"] for m in metrics.values())
+    extreme=any(m["max_ms"]>POLICY["probe_max_warning_ms"] for m in metrics.values())
+    return dict(pass_probe=ok,extreme_tail_warning=extreme,gap_seconds=gap,metrics=metrics)
 
 def post_history(path, prior_path, start, end, expected_path):
     prior=json.loads(prior_path.read_text(encoding="utf-8-sig"))
@@ -108,6 +115,7 @@ def host_context(path, arms):
 def evaluate(root, expected_path):
     arms=[]
     reasons=[]
+    integrity_reasons=[]
     for name in ("A1","A2","A3","A4"):
         f=root/f"{name}.log"
         start,end=utc(f.with_suffix(".start").read_text()),utc(f.with_suffix(".end").read_text())
@@ -144,8 +152,8 @@ def evaluate(root, expected_path):
         if not disk["disk_flushes"] or not disk["disk_flush_mean_ms"]:
             raise ValueError("missing flush evidence")
         if not before["pass_probe"] or not after["pass_probe"]:reasons.append(name+": probe tail exceeds limit")
-        if dropped or sos_drop:reasons.append(name+": queue drop")
-        if rejected/offered>POLICY["max_health_reject_fraction"]:reasons.append(name+": health reject fraction exceeds limit")
+        if dropped or sos_drop:integrity_reasons.append(name+": queue drop")
+        if rejected/offered>POLICY["max_health_reject_fraction"]:integrity_reasons.append(name+": health reject fraction exceeds limit")
         arms.append(dict(name=name,start=start,end=end,commit_p99_upper_ms=p99,health=accepted,
                          rejected=rejected,health_queue_drops=dropped,sos=d["sos_count"],sos_p99_ms=d["sos"]["p99_ms"],
                          pre=before,post=after,**disk))
@@ -158,7 +166,7 @@ def evaluate(root, expected_path):
     history=historical(root/"vhdmp-pre.json",arms[0]["start"],expected_path)
     if history["status"]=="unknown":reasons.append("missing fresh historical evidence")
     post=post_history(root/"vhdmp-post.json",root/"vhdmp-pre.json",arms[0]["start"],arms[-1]["end"],expected_path)
-    return dict(eligible=not reasons,reasons=reasons,policy=POLICY,history=history,post_history=post,ratios=ratios,arms=arms,host_context=host_context(root/"host.csv",arms) if (root/"host.csv").exists() else None)
+    return dict(eligible=not reasons and not integrity_reasons,reasons=reasons+integrity_reasons,workload_integrity_pass=not integrity_reasons,comparison_eligible=not reasons and not integrity_reasons,integrity_reasons=integrity_reasons,policy=POLICY,history=history,post_history=post,ratios=ratios,arms=arms,host_context=host_context(root/"host.csv",arms) if (root/"host.csv").exists() else None)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

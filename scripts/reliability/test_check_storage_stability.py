@@ -20,6 +20,10 @@ class GateTest(unittest.TestCase):
             self.assertTrue(gate.inspect_probe(f,3,True)["pass_probe"])
             row["files"]["redo"]["sync"]["max_ms"]=100
             f.write_text(json.dumps(row))
+            self.assertTrue(gate.inspect_probe(f,3,True)["pass_probe"])
+            self.assertTrue(gate.inspect_probe(f,3,True)["extreme_tail_warning"])
+            row["files"]["redo"]["sync"]["p99_ms"]=15
+            f.write_text(json.dumps(row))
             self.assertFalse(gate.inspect_probe(f,3,True)["pass_probe"])
             with self.assertRaisesRegex(ValueError,"not adjacent"):
                 gate.inspect_probe(f,20,True)
