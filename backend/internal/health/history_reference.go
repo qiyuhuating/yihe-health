@@ -1,11 +1,14 @@
 package health
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"yihe-care/internal/db"
+	"yihe-care/internal/jsonscan"
 	"yihe-care/internal/securestore"
 )
 
@@ -41,14 +44,75 @@ func openHistorySample(p ProjectionPayload, box *securestore.Box, id string, own
 		// Do not decrypt it a second time.
 		return checkedHistorySample(raw, id, owner, revision)
 	}
-	payload, err := (ProjectionPayload{Cipher: &cipher}).open(box, changePayloadScope(revision, owner, id), scratch)
-	if err != nil {
-		return nil, err
+	if len(cipher) > maxProjectionCipherBytes {
+		return nil, errors.New("invalid protected health projection payload")
 	}
+	payload, err := box.OpenBytesReuse(cipher, changePayloadScope(revision, owner, id), scratch)
+	if err != nil {
+		return nil, errors.New("health projection payload authentication failed")
+	}
+	// The canonical parser validates the entire record; the general decoder
+	// below validates alternative layouts. Avoid a separate JSON validity scan.
 	return checkedHistorySample(payload, id, owner, revision)
 }
 
+// The canonical history writer uses one exact field order. Recognize only
+// that grammar; all other layouts retain the general JSON decoder semantics.
+// The returned slice aliases the authenticated plaintext. With scratch it is
+// valid until the next scratch use, just like the direct sample open path.
+func canonicalHistorySample(payload []byte, id string, owner, revision int64) []byte {
+	if len(id) != 64 || !jsonscan.Safe(id) {
+		return nil
+	}
+	var header [128]byte
+	prefix := append(header[:0], `{"sampleId":"`...)
+	prefix = append(prefix, id...)
+	prefix = append(prefix, `","oldId":`...)
+	prefix = strconv.AppendInt(prefix, owner, 10)
+	prefix = append(prefix, `,"deviceId":`...)
+	rest, ok := bytes.CutPrefix(payload, prefix)
+	if !ok {
+		return nil
+	}
+	device, rest, ok := bytes.Cut(rest, []byte(`,"bindingVersion":`))
+	if !ok || (!bytes.Equal(device, []byte("null")) && !canonicalHistoryInt(device)) {
+		return nil
+	}
+	epoch, rest, ok := bytes.Cut(rest, []byte(`,"revision":`))
+	if !ok || !canonicalHistoryInt(epoch) {
+		return nil
+	}
+	prefix = strconv.AppendInt(header[:0], revision, 10)
+	prefix = append(prefix, `,"sample":`...)
+	rest, ok = bytes.CutPrefix(rest, prefix)
+	if !ok || len(rest) < 3 || rest[0] != '{' || rest[len(rest)-1] != '}' || rest[len(rest)-2] != '}' {
+		return nil
+	}
+	sample := rest[: len(rest)-1 : len(rest)-1]
+	// The wrapper consumes one level of encoding/json's nesting budget.
+	// Large documents use the general decoder, including its depth limit.
+	if len(sample) >= 10000 || !json.Valid(sample) {
+		return nil
+	}
+	return sample
+}
+
+func canonicalHistoryInt(b []byte) bool {
+	if len(b) == 0 || len(b) > 20 {
+		return false
+	}
+	n, err := strconv.ParseInt(string(b), 10, 64)
+	if err != nil {
+		return false
+	}
+	var buf [20]byte
+	return bytes.Equal(b, strconv.AppendInt(buf[:0], n, 10))
+}
+
 func checkedHistorySample(payload []byte, id string, owner, revision int64) (json.RawMessage, error) {
+	if sample := canonicalHistorySample(payload, id, owner, revision); sample != nil {
+		return sample, nil
+	}
 	var record struct {
 		SampleID string
 		OldID    int64

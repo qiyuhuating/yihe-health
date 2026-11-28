@@ -37,7 +37,14 @@ func samplePayloadScope(id string, owner, revision int64) string {
 }
 
 func changePayloadScope(revision, owner int64, id string) string {
-	return ChangePayloadScope(strconv.FormatInt(revision, 10), strconv.FormatInt(owner, 10), id)
+	var buf [128]byte
+	b := append(buf[:0], "health-change:"...)
+	b = strconv.AppendInt(b, revision, 10)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, owner, 10)
+	b = append(b, ':')
+	b = append(b, id...)
+	return string(b)
 }
 
 func LatestPayloadScope(owner, series, revision string) string {
