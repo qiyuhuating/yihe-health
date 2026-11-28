@@ -58,13 +58,14 @@ type mixedDBSnapshot struct {
 	commits, commitPS uint64
 	buckets           map[uint64]uint64
 	waits             map[string][2]uint64
+	files             map[string][8]uint64
 }
 
 // Only for an isolated benchmark MySQL instance. Global counters include
 // any other workload, so callers must keep the server exclusive.
 func readMixedDBSnapshot(t *testing.T, db *sql.DB) mixedDBSnapshot {
 	t.Helper()
-	s := mixedDBSnapshot{status: map[string]uint64{}, buckets: map[uint64]uint64{}, waits: map[string][2]uint64{}}
+	s := mixedDBSnapshot{status: map[string]uint64{}, buckets: map[uint64]uint64{}, waits: map[string][2]uint64{}, files: map[string][8]uint64{}}
 	rows, err := db.QueryContext(t.Context(), `SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_commit','Innodb_os_log_fsyncs','Innodb_os_log_written','Innodb_data_fsyncs','Innodb_log_waits','Innodb_buffer_pool_wait_free','Binlog_commits','Binlog_group_commits','Innodb_data_written','Performance_schema_digest_lost','Threads_running')`)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +126,26 @@ func readMixedDBSnapshot(t *testing.T, db *sql.DB) mixedDBSnapshot {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Separate writes from miscellaneous file operations (which include sync,
+	// but also open/close and other calls). Never label MISC as fsync-only.
+	rows, err = db.QueryContext(t.Context(), `SELECT EVENT_NAME,COUNT_READ,SUM_TIMER_READ,COUNT_WRITE,SUM_TIMER_WRITE,SUM_NUMBER_OF_BYTES_WRITE,COUNT_MISC,SUM_TIMER_MISC,COUNT_STAR FROM performance_schema.file_summary_by_event_name WHERE EVENT_NAME LIKE 'wait/io/file/innodb/%' OR EVENT_NAME LIKE 'wait/io/file/sql/binlog%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		var v [8]uint64
+		if err = rows.Scan(&name, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		s.files[name] = v
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	return s
 }
 
@@ -142,6 +163,24 @@ func (s mixedDBSnapshot) delta(before mixedDBSnapshot) map[string]any {
 			waits[k] = map[string]any{"count": v[0] - old[0], "total_ms": float64(v[1]-old[1]) / 1e9}
 		}
 	}
+	fileOps := map[string]any{}
+	for k, v := range s.files {
+		old, ok := before.files[k]
+		if !ok || v[7] <= old[7] {
+			continue
+		}
+		valid := true
+		for i := range v {
+			if v[i] < old[i] {
+				valid = false
+				break
+			}
+			v[i] -= old[i]
+		}
+		if valid {
+			fileOps[k] = map[string]any{"reads": v[0], "read_ms": float64(v[1]) / 1e9, "writes": v[2], "write_ms": float64(v[3]) / 1e9, "write_bytes": v[4], "misc": v[5], "misc_ms": float64(v[6]) / 1e9, "total": v[7]}
+		}
+	}
 	count, ps := s.commits-before.commits, s.commitPS-before.commitPS
 	histogram := map[string]uint64{}
 	for bound, v := range s.buckets {
@@ -149,5 +188,5 @@ func (s mixedDBSnapshot) delta(before mixedDBSnapshot) map[string]any {
 			histogram[strconv.FormatUint(bound, 10)] = v - before.buckets[bound]
 		}
 	}
-	return map[string]any{"global_status_delta": counters, "schema_commit_count": count, "schema_commit_total_ms": float64(ps) / 1e9, "schema_commit_histogram_ps_upper": histogram, "global_waits": waits}
+	return map[string]any{"global_status_delta": counters, "schema_commit_count": count, "schema_commit_total_ms": float64(ps) / 1e9, "schema_commit_histogram_ps_upper": histogram, "global_waits": waits, "file_operation_delta": fileOps}
 }

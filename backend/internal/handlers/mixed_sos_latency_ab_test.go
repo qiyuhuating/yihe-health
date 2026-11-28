@@ -94,6 +94,16 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		mux.HandleFunc("/sos", h.deviceSos)
 	}
 	var phaseMu sync.Mutex
+	traceSync := os.Getenv("MIXED_TRACE_SYNC") == "1"
+	if traceSync && !fixed {
+		t.Fatal("sync correlation requires fixed arrivals")
+	}
+	type commitSpan struct {
+		Lane    string `json:"lane"`
+		StartNS int64  `json:"start_ns"`
+		EndNS   int64  `json:"end_ns"`
+	}
+	var commitSpans []commitSpan
 	controller := mixedCommitController{admission: &h.healthWrites, enabled: feedback}
 	phases := make(map[string][]float64)
 	if fixed || os.Getenv("MIXED_TRACE_PHASES") == "1" {
@@ -110,7 +120,14 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			}
 			if lane != "" {
 				ctx := observability.WithTransactionTrace(r.Context(), func(stage string, elapsed time.Duration) {
+					var end time.Time
+					if traceSync && stage == "commit" {
+						end = time.Now()
+					}
 					phaseMu.Lock()
+					if !end.IsZero() {
+						commitSpans = append(commitSpans, commitSpan{lane, end.Add(-elapsed).UnixNano(), end.UnixNano()})
+					}
 					key := lane + "." + stage
 					phases[key] = append(phases[key], float64(elapsed)/float64(time.Millisecond))
 					phaseMu.Unlock()
@@ -438,6 +455,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		sort.Float64s(v)
 		p := func(n int) float64 { return v[(len(v)*n+99)/100-1] }
 		return map[string]float64{"p50_ms": p(50), "p95_ms": p(95), "p99_ms": p(99), "max_ms": v[len(v)-1]}
+	}
+	if traceSync {
+		spansJSON, err := json.Marshal(commitSpans)
+		if err != nil || len(commitSpans) == 0 {
+			t.Fatalf("missing commit spans: %v", err)
+		}
+		t.Logf("MIXED_COMMIT_SPANS %s", spansJSON)
 	}
 	if len(phases) > 0 {
 		stageStats := make(map[string]any, len(phases))
