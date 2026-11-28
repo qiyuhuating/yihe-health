@@ -11,12 +11,14 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"yihe-care/internal/auth"
 	"yihe-care/internal/csrf"
+	"yihe-care/internal/db/dbtest"
 	"yihe-care/internal/health"
 	"yihe-care/internal/observability"
 	"yihe-care/internal/session"
@@ -48,13 +50,23 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	if fixed && !authMix {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
-	pool := testDatabase(t)
+	physical := mixedPhysicalEnabled(t, fixed)
+	pool := dbtest.Fixture(t)
 	compactMode := os.Getenv("MIXED_COMPACT_HISTORY")
 	if compactMode != "" {
-		if !fixed || (compactMode != "text" && compactMode != "binary" && compactMode != "packed") {
-			t.Fatal("compact comparison requires fixed arrivals and text/binary/packed arm")
+		if !fixed || (compactMode != "text" && compactMode != "binary" && compactMode != "packed" && compactMode != "slab") {
+			t.Fatal("compact comparison requires fixed arrivals and text/binary/packed/slab arm")
 		}
 		mustExec(t, pool, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL")
+	}
+	seriesMode := os.Getenv("MIXED_SERIES_INDEX")
+	if seriesMode != "" {
+		if !physical || !fixed || compactMode != "slab" || (seriesMode != "legacy" && seriesMode != "hybrid") {
+			t.Fatal("series comparison requires slab and physical fixed arrivals")
+		}
+		if seriesMode == "hybrid" {
+			mustExec(t, pool, health.ExperimentalHybridSeriesDDL())
+		}
 	}
 	seedDevice(t, pool)
 	for i := 2; i <= workers; i++ {
@@ -72,7 +84,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
 	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
-	if latestRef && (!warmLatest || compactMode != "packed") {
+	if latestRef && (!warmLatest || (compactMode != "packed" && compactMode != "slab")) {
 		t.Fatal("latest reference experiment requires warm latest and packed history")
 	}
 	if warmLatest {
@@ -104,15 +116,21 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		mux.HandleFunc("/batch", h.healthBatch)
 		mux.HandleFunc("/sos", h.deviceSos)
 	}
-	if compactMode == "binary" || compactMode == "packed" {
+	if compactMode == "binary" || compactMode == "packed" || compactMode == "slab" {
 		next := app
 		app = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := health.WithExperimentalCompactHistory(r.Context())
 			if compactMode == "packed" {
 				ctx = health.WithExperimentalPackedHistory(r.Context())
 			}
+			if compactMode == "slab" {
+				ctx = health.WithExperimentalPackedSlab(r.Context())
+			}
 			if latestRef {
 				ctx = health.WithExperimentalLatestReference(ctx)
+			}
+			if seriesMode == "hybrid" {
+				ctx = health.WithExperimentalHybridSeriesIndex(ctx)
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -221,6 +239,11 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
 	configureMixedPSFileTrace(t, pool.DB)
 	prepareMixedFlushPressure(t, pool.DB)
+	var initialPhysical, endPhysical map[string]uint64
+	if physical {
+		mixedPhysicalDrain(t, pool.DB, "before_traffic")
+		initialPhysical = mixedPhysicalGauges(t, pool.DB)
+	}
 	var before, after mixedDBSnapshot
 	if authMix {
 		before = readMixedDBSnapshot(t, pool.DB)
@@ -342,8 +365,15 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 				device := fmt.Sprintf("WATCH%03d", w)
 				o, d := mixedFixedArrivals(t.Context(), scheduleStart.Add(time.Duration(w-1)*healthPeriod/time.Duration(workers)), healthPeriod, healthOffers, func(v int, scheduled time.Time) {
 					samples := make([]health.Sample, batchSize)
+					source, sourceDevice := "synthetic", device
+					if seriesMode != "" {
+						source = "w"
+						if w%2 == 0 {
+							source = strings.Repeat("设备-α", 20)
+						}
+					}
 					for i := range samples {
-						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: "synthetic", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
+						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: source, SourceDevice: sourceDevice, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
 					}
 					_, status, err := send("/batch", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "samples": samples})
 					ms := float64(time.Since(scheduled)) / float64(time.Millisecond)
@@ -449,6 +479,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	feedbackWG.Wait()
 	elapsed := time.Since(start).Seconds()
 	endMixedPSFileTrace(t, pool.DB, psTrace)
+	if physical {
+		endPhysical = mixedPhysicalGauges(t, pool.DB)
+	}
 	if authMix {
 		after = readMixedDBSnapshot(t, pool.DB)
 		if after.commits <= before.commits || len(after.buckets) == 0 {
@@ -457,6 +490,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	}
 	if firstErr != nil {
 		t.Fatal(firstErr)
+	}
+	if physical {
+		logMixedPhysicalWrite(t, pool.DB, before, after, initialPhysical, endPhysical)
 	}
 	if fixed {
 		binlogAfter := readRotationBinlogPosition(t, pool.DB)
@@ -491,7 +527,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		t.Logf("MIXED_COMMIT_SPANS %s", spansJSON)
 	}
-	if warmLatest && compactMode == "packed" {
+	if warmLatest && (compactMode == "packed" || compactMode == "slab") {
 		var size, count, refs int64
 		if err := pool.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(OCTET_LENGTH(payload_cipher)),0),COUNT(*),COALESCE(SUM(payload_cipher=0x01),0) FROM health_sample_latest").Scan(&size, &count, &refs); err != nil {
 			t.Fatal(err)

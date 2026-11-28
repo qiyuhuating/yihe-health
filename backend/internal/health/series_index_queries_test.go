@@ -10,8 +10,21 @@ import (
 )
 
 func TestExperimentalSeriesIndexQueriesMySQL(t *testing.T) {
+	for _, hybrid := range []bool{false, true} {
+		name := "hash"
+		if hybrid {
+			name = "hybrid"
+		}
+		t.Run(name, func(t *testing.T) { testSeriesIndexQueries(t, hybrid) })
+	}
+}
+func testSeriesIndexQueries(t *testing.T, hybrid bool) {
 	p, box, samples := protectedWriteFixture(t)
 	ctx := t.Context()
+	candidate := WithExperimentalSeriesIndex
+	if hybrid {
+		candidate = WithExperimentalHybridSeriesIndex
+	}
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := p.ExecContext(ctx, q, args...); err != nil {
@@ -34,7 +47,7 @@ func TestExperimentalSeriesIndexQueriesMySQL(t *testing.T) {
 		t.Helper()
 		c := ctx
 		if mode {
-			c = WithExperimentalSeriesIndex(c)
+			c = candidate(c)
 		}
 		got, ids, n, _, err := LoadStatisticsSamples(c, p, 1, q, box, true)
 		if err != nil || len(got) != 2 || len(ids) != 2 || n != 2 {
@@ -50,7 +63,7 @@ func TestExperimentalSeriesIndexQueriesMySQL(t *testing.T) {
 		t.Helper()
 		c := ctx
 		if mode {
-			c = WithExperimentalSeriesIndex(c)
+			c = candidate(c)
 		}
 		tx, err := p.BeginTx(c, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
@@ -77,7 +90,11 @@ func TestExperimentalSeriesIndexQueriesMySQL(t *testing.T) {
 	for _, col := range parts {
 		fields = append(fields, "REVERSE(UNHEX(LPAD(HEX(OCTET_LENGTH("+col+")),8,'0')))", "CAST("+col+" AS BINARY)")
 	}
-	exec("ALTER TABLE health_sample ADD COLUMN compact_series_key BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(CONCAT(" + strings.Join(fields, ",") + "),256))) VIRTUAL, DROP INDEX idx_health_latest_recompute, ADD INDEX idx_compact_series(old_id,compact_series_key,deleted,sample_start)")
+	if hybrid {
+		exec(ExperimentalHybridSeriesDDL())
+	} else {
+		exec("ALTER TABLE health_sample ADD COLUMN compact_series_key BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(CONCAT(" + strings.Join(fields, ",") + "),256))) VIRTUAL, DROP INDEX idx_health_latest_recompute, ADD INDEX idx_compact_series(old_id,compact_series_key,deleted,sample_start)")
+	}
 	if !bytes.Equal(stats(true), beforeStats) || !bytes.Equal(daily(true), beforeDaily) {
 		t.Fatal("compact index changed query results")
 	}
@@ -85,7 +102,7 @@ func TestExperimentalSeriesIndexQueriesMySQL(t *testing.T) {
 	b.Version++
 	b.Deleted = true
 	b.Value = nil
-	mode := WithExperimentalSeriesIndex(WithExperimentalPackedHistory(ctx))
+	mode := candidate(WithExperimentalPackedHistory(ctx))
 	if _, err := saveProtectedFixture(mode, p, box, []Sample{b}); err != nil {
 		t.Fatal(err)
 	}
