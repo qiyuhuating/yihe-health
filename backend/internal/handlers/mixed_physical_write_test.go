@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,12 +95,52 @@ func mixedPhysicalGauges(t *testing.T, db *sql.DB) map[string]uint64 {
 	return out
 }
 
-func logMixedPhysicalWrite(t *testing.T, db *sql.DB, before, traffic mixedDBSnapshot, initial, end map[string]uint64) {
+// Attribute file writes to the fixture tablespace, not to a logical SQL row.
+// File-instance counters can include repeated flushes and extent allocation.
+func mixedTableFileBytes(t *testing.T, db *sql.DB) map[string]uint64 {
+	t.Helper()
+	var schema string
+	if err := db.QueryRowContext(t.Context(), "SELECT DATABASE()").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.QueryContext(t.Context(), "SELECT FILE_NAME,SUM_NUMBER_OF_BYTES_WRITE FROM performance_schema.file_summary_by_instance WHERE EVENT_NAME='wait/io/file/innodb/innodb_data_file'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]uint64{}
+	for rows.Next() {
+		var file string
+		var n uint64
+		if err := rows.Scan(&file, &n); err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(filepath.Dir(file)) == schema && strings.HasSuffix(file, ".ibd") {
+			out[filepath.Base(file)] += n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+func mixedFileDelta(before, after map[string]uint64) map[string]uint64 {
+	out := map[string]uint64{}
+	for k, n := range after {
+		if n >= before[k] && n > before[k] {
+			out[k] = n - before[k]
+		}
+	}
+	return out
+}
+
+func logMixedPhysicalWrite(t *testing.T, db *sql.DB, before, traffic mixedDBSnapshot, initial, end, initialFiles, endFiles map[string]uint64) {
 	t.Helper()
 	mixedPhysicalDrain(t, db, "after_traffic")
 	final := readMixedDBSnapshot(t, db)
 	drained := mixedPhysicalGauges(t, db)
-	v := map[string]any{"initial": initial, "traffic_end": end, "drained": drained, "traffic": traffic.delta(before), "deferred": final.delta(traffic), "complete": final.delta(before)}
+	finalFiles := mixedTableFileBytes(t, db)
+	v := map[string]any{"initial": initial, "traffic_end": end, "drained": drained, "traffic": traffic.delta(before), "deferred": final.delta(traffic), "complete": final.delta(before), "table_traffic": mixedFileDelta(initialFiles, endFiles), "table_deferred": mixedFileDelta(endFiles, finalFiles), "table_complete": mixedFileDelta(initialFiles, finalFiles)}
 	raw, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)

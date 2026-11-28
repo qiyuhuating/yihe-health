@@ -59,6 +59,10 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		mustExec(t, pool, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL")
 	}
+	locality := os.Getenv("MIXED_PAGE_LOCALITY")
+	if locality != "" && (locality != "input" && locality != "primary" || !physical || compactMode != "slab") {
+		t.Fatal("page locality requires slab physical accounting")
+	}
 	seriesMode := os.Getenv("MIXED_SERIES_INDEX")
 	if seriesMode != "" {
 		if !physical || !fixed || compactMode != "slab" || (seriesMode != "legacy" && seriesMode != "hybrid") {
@@ -131,6 +135,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			}
 			if seriesMode == "hybrid" {
 				ctx = health.WithExperimentalHybridSeriesIndex(ctx)
+			}
+			if locality == "primary" {
+				ctx = health.WithExperimentalPageLocality(ctx)
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -239,10 +246,11 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
 	configureMixedPSFileTrace(t, pool.DB)
 	prepareMixedFlushPressure(t, pool.DB)
-	var initialPhysical, endPhysical map[string]uint64
+	var initialPhysical, endPhysical, initialFiles, endFiles map[string]uint64
 	if physical {
 		mixedPhysicalDrain(t, pool.DB, "before_traffic")
 		initialPhysical = mixedPhysicalGauges(t, pool.DB)
+		initialFiles = mixedTableFileBytes(t, pool.DB)
 	}
 	var before, after mixedDBSnapshot
 	if authMix {
@@ -481,6 +489,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	endMixedPSFileTrace(t, pool.DB, psTrace)
 	if physical {
 		endPhysical = mixedPhysicalGauges(t, pool.DB)
+		endFiles = mixedTableFileBytes(t, pool.DB)
 	}
 	if authMix {
 		after = readMixedDBSnapshot(t, pool.DB)
@@ -492,7 +501,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal(firstErr)
 	}
 	if physical {
-		logMixedPhysicalWrite(t, pool.DB, before, after, initialPhysical, endPhysical)
+		logMixedPhysicalWrite(t, pool.DB, before, after, initialPhysical, endPhysical, initialFiles, endFiles)
 	}
 	if fixed {
 		binlogAfter := readRotationBinlogPosition(t, pool.DB)

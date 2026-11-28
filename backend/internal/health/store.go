@@ -182,7 +182,7 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	defer releaseBatchArgs(scratch)
 	args := scratch.values[:0]
 	ownerID, epoch := any(o.OldID), any(o.Epoch)
-	for _, index := range selection.final {
+	for _, index := range pageLocalityOrder(ctx, input, selection.final) {
 		item := &input[index]
 		s := &item.sample
 		stored := ProjectionPayload{JSON: item.payload}
