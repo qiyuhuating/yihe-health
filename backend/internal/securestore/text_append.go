@@ -21,6 +21,13 @@ func (b *Box) EncodedSize(plaintextLen int) int {
 // Neither text nor dst may alias scratch or each other. Previously appended
 // envelopes remain valid while dst storage is retained. No format changes.
 func (b *Box) AppendEncodedBytes(dst, text []byte, scope string, scratch *[]byte) ([]byte, error) {
+	return b.AppendEncodedBytesAAD(dst, text, []byte(scope), scratch)
+}
+
+// AppendEncodedBytesAAD accepts private, reusable AAD bytes. The active key
+// suffix may occupy spare scope capacity; its existing bytes are not modified.
+// The scope must not alias text, dst or scratch.
+func (b *Box) AppendEncodedBytesAAD(dst, text, scope []byte, scratch *[]byte) ([]byte, error) {
 	if b == nil {
 		return nil, errors.New("encryption key is not configured")
 	}
@@ -30,9 +37,10 @@ func (b *Box) AppendEncodedBytes(dst, text []byte, scope string, scratch *[]byte
 		return nil, err
 	}
 	if b.active != "" {
-		scope += "\x00" + b.active
+		scope = append(scope, 0)
+		scope = append(scope, b.active...)
 	}
-	data = b.aead.Seal(data, data, text, []byte(scope))
+	data = b.aead.Seal(data, data, text, scope)
 	*scratch = data[:0]
 	dst = append(dst, Prefix...)
 	if b.active != "" {

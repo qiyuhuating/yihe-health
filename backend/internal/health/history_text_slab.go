@@ -22,6 +22,8 @@ func appendTextHistoryRows(args []any, o Owner, input []preparedSample, events [
 	plaintext := make([]byte, 0, largest)
 	defer clear(plaintext[:cap(plaintext)])
 	var scratch []byte
+	var aad [160]byte
+	nullJSON := any(json.RawMessage(nil))
 	ownerID := any(o.OldID)
 	for _, index := range events {
 		event := &input[index]
@@ -34,11 +36,11 @@ func appendTextHistoryRows(args []any, o Owner, input []preparedSample, events [
 		plaintext = append(plaintext, '}')
 		start := len(ciphertext)
 		var err error
-		ciphertext, err = box.AppendEncodedBytes(ciphertext, plaintext, changePayloadScope(event.revision, o.OldID, event.id), &scratch)
+		ciphertext, err = box.AppendEncodedBytesAAD(ciphertext, plaintext, appendChangeScope(aad[:0], event.revision, o.OldID, event.id), &scratch)
 		if err != nil || len(ciphertext)-start > maxProjectionCipherBytes {
 			return nil, history, errors.New("cannot seal health projection payload")
 		}
-		args = append(args, event.revision, ownerID, event.key[:], json.RawMessage(nil), ciphertext[start:len(ciphertext):len(ciphertext)])
+		args = append(args, event.revision, ownerID, event.key[:], nullJSON, ciphertext[start:len(ciphertext):len(ciphertext)])
 	}
 	return args, history, nil
 }

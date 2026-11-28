@@ -53,3 +53,29 @@ func TestAppendEncodedBytesInteroperability(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendEncodedBytesAADPrivateBuffer(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32))
+	box, err := NewKeyring("current", map[string]string{"current": key}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scopeBuf [128]byte
+	var scratch []byte
+	var dst []byte
+	for _, scope := range []string{"owner:1", "owner:2", "owner:1:longer"} {
+		aad := append(scopeBuf[:0], scope...)
+		start := len(dst)
+		dst, err = box.AppendEncodedBytesAAD(dst, []byte("sample"), aad, &scratch)
+		if err != nil || string(aad) != scope {
+			t.Fatal("scope modified", err)
+		}
+		plain, err := box.OpenEncodedBytes(dst[start:], scope)
+		if err != nil || string(plain) != "sample" {
+			t.Fatal("incompatible AAD", err)
+		}
+		if _, err = box.OpenEncodedBytes(dst[start:], scope+"wrong"); err == nil {
+			t.Fatal("wrong AAD accepted")
+		}
+	}
+}

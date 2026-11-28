@@ -220,23 +220,35 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	defer releaseBatchArgs(scratch)
 	args := scratch.values[:0]
 	ownerID, epoch := any(o.OldID), any(o.Epoch)
+	var reference any
+	if box != nil {
+		reference = sampleHistoryReference
+	}
+	var nullJSON any = json.RawMessage(nil)
+	type seriesArgs struct{ source, device, metric, semantics string }
+	var previousSeries seriesArgs
+	var sourceArg, deviceArg, metricArg, semanticsArg any
+	first := true
 	for _, index := range pageLocalityOrder(ctx, input, selection.final) {
 		item := &input[index]
 		s := &item.sample
-		stored := ProjectionPayload{JSON: item.payload}
-		if box != nil {
-			ref := sampleHistoryReference
-			stored = ProjectionPayload{Cipher: &ref}
+		series := seriesArgs{s.Source, s.SourceDevice, s.Metric, s.Semantics}
+		if first || series != previousSeries {
+			sourceArg, deviceArg, metricArg, semanticsArg = s.Source, s.SourceDevice, s.Metric, s.Semantics
+			previousSeries, first = series, false
 		}
 		if existingOnly {
 			var payload any
-			if stored.JSON != nil {
-				payload = string(stored.JSON)
+			if box == nil && item.payload != nil {
+				payload = string(item.payload)
 			}
-			args = append(args, item.id, s.Version, item.revision, payload, stored.Cipher, s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+			args = append(args, item.id, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
 		} else {
-			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, stored.jsonArgument(), stored.Cipher,
-				s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+			payload := nullJSON
+			if box == nil {
+				payload = json.RawMessage(item.payload)
+			}
+			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
 		}
 	}
 	started = trace.Start()
