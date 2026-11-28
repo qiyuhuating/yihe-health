@@ -195,6 +195,8 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	stop := make(chan struct{})
 	var writers sync.WaitGroup
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
+	configureMixedPSFileTrace(t, pool.DB)
+	prepareMixedFlushPressure(t, pool.DB)
 	var before, after mixedDBSnapshot
 	if authMix {
 		before = readMixedDBSnapshot(t, pool.DB)
@@ -203,6 +205,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	if fixed {
 		binlogBefore = readRotationBinlogPosition(t, pool.DB)
 	}
+	psTrace := beginMixedPSFileTrace(t, pool.DB)
 	start := time.Now()
 	scheduleStart := start.Add(250 * time.Millisecond)
 	feedbackCtx, stopFeedback := context.WithCancel(t.Context())
@@ -421,6 +424,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	stopFeedback()
 	feedbackWG.Wait()
 	elapsed := time.Since(start).Seconds()
+	endMixedPSFileTrace(t, pool.DB, psTrace)
 	if authMix {
 		after = readMixedDBSnapshot(t, pool.DB)
 		if after.commits <= before.commits || len(after.buckets) == 0 {
