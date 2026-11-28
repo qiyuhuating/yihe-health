@@ -57,6 +57,7 @@ func SaveBatch(ctx context.Context, tx *sql.Tx, o Owner, samples []Sample) (int6
 type PreparedBatch struct {
 	input                               []preparedSample
 	minimumVersion                      int64
+	requireAllNew                       bool
 	projectionBefore, projectionThrough int64
 	prepared                            ownerPreparation
 }
@@ -165,6 +166,9 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	selection, err := selectBatch(input, previous, seen)
 	if err != nil {
 		return 0, 0, err
+	}
+	if batch.requireAllNew && selection.duplicates != 0 {
+		return 0, 0, ErrGroupDuplicate
 	}
 	if len(selection.events) == 0 {
 		return selection.cursor, selection.duplicates, nil

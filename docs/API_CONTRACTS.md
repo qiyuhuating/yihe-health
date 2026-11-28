@@ -20,6 +20,8 @@ JSON 成功使用 HTTP 200，根字段 `returnCode` 固定为字符串 `1111`。
 
 `image/saveImage` 使用 multipart `file`，返回 `filename`。`image/download?name=...` 成功返回图片字节；失败仍返回 JSON 错误。健康时间使用带时区的 RFC3339；历史业务列表沿用明确的日期或日期时间格式。可空字段保留 `null`，空集合返回 `[]`。
 
+健康采样写入的 `writeRevision` 仅在事务成功提交后返回。可选同设备合并写入仍独立返回各请求的 `accepted`、`duplicates`、`writeRevision`。`503 HEALTH_COMMIT_UNKNOWN` 表示提交结果无法确认，不等同于 `HEALTH_WRITE_BUSY` 的准入拒绝；客户端必须保留原记录 ID、版本和内容，并使用新的签名 nonce 重试，不能把未知结果当作已确认或另造采样。
+
 ## 差异与处理结果
 
 | 位置 | 原差异 | 处理结果 |

@@ -26,6 +26,9 @@ type healthWriteWaiter struct {
 	deadline time.Time
 	ready    chan struct{}
 	granted  bool
+	upload   *queuedHealthUpload
+	joined   bool
+	result   *healthGroupResult
 }
 
 type healthWriteAdmission struct {
@@ -88,6 +91,10 @@ func (a *healthWriteAdmission) tryAcquire(device string, owner ...int64) bool {
 func (a *healthWriteAdmission) dispatchLocked() {
 	pending := a.waiters[:0]
 	for _, w := range a.waiters {
+		if w.joined {
+			pending = append(pending, w)
+			continue
+		}
 		if w.ctx.Err() != nil || !time.Now().Before(w.deadline) {
 			close(w.ready)
 			continue
@@ -104,24 +111,28 @@ func (a *healthWriteAdmission) dispatchLocked() {
 }
 
 func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner ...int64) bool {
+	ok, _ := a.acquireUpload(ctx, device, nil, owner...)
+	return ok
+}
+func (a *healthWriteAdmission) acquireUpload(ctx context.Context, device string, upload *queuedHealthUpload, owner ...int64) (bool, *healthGroupResult) {
 	if ctx.Err() != nil {
-		return false
+		return false, nil
 	}
 	a.mu.Lock()
 	a.dispatchLocked()
 	if a.tryAcquire(device, owner...) {
 		a.mu.Unlock()
-		return true
+		return true, nil
 	}
 	select {
 	case a.waiting <- struct{}{}:
 		defer func() { <-a.waiting }()
 	default:
 		a.mu.Unlock()
-		return false
+		return false, nil
 	}
 	w := &healthWriteWaiter{
-		device: device, owner: owner, ctx: ctx,
+		device: device, owner: owner, ctx: ctx, upload: upload,
 		deadline: time.Now().Add(healthWriteQueueWait),
 		ready:    make(chan struct{}),
 	}
@@ -135,10 +146,22 @@ func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner
 	case <-w.ready:
 	}
 	a.mu.Lock()
+	// Once handed to the leader, a transaction may be in flight. Await the
+	// same completion signal even if the original queue deadline elapsed.
+	if w.joined {
+		a.mu.Unlock()
+		<-w.ready
+		a.mu.Lock()
+	}
+	if w.result != nil {
+		result := w.result
+		a.mu.Unlock()
+		return false, result
+	}
 	if w.granted {
 		if ctx.Err() == nil {
 			a.mu.Unlock()
-			return true
+			return true, nil
 		}
 		a.releaseLocked(device)
 		a.signalLocked()
@@ -153,7 +176,7 @@ func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner
 		}
 	}
 	a.mu.Unlock()
-	return false
+	return false, nil
 }
 
 // claimOwner upgrades a device preflight slot before opening a transaction.

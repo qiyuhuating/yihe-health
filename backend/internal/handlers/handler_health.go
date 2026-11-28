@@ -64,8 +64,21 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	trace := observability.TransactionTraceFrom(ctx)
 	start := trace.Start()
-	acquired := h.healthWrites.acquire(ctx, req.DeviceNo)
+	groupEnabled := h.Cfg.Requests.HealthGroup
+	if !h.Cfg.Requests.Loaded {
+		groupEnabled = config.Enabled("YIHE_HEALTH_GROUP")
+	}
+	groupEnabled = groupEnabled && !lateDeviceLock && h.sosPriorityEnabled()
+	var upload *queuedHealthUpload
+	if groupEnabled {
+		upload = &queuedHealthUpload{req: &req, batch: &batch}
+	}
+	acquired, groupResult := h.healthWrites.acquireUpload(ctx, req.DeviceNo, upload)
 	trace.End("admission", start)
+	if groupResult != nil {
+		writeHealthGroupResult(w, &req, groupResult)
+		return
+	}
 	if !acquired {
 		healthWriteBusy(w)
 		return
@@ -126,6 +139,20 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	priority := h.sosPriorityEnabled()
+	var peer *healthWriteWaiter
+	var combined health.PreparedBatch
+	var committedGroup *healthGroupResult
+	if groupEnabled {
+		peer, combined = h.healthWrites.takeHealthGroup(&req, &batch)
+	}
+	if peer != nil {
+		combined.PrepareOwner(health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch})
+	}
+	defer func() {
+		if peer != nil {
+			h.healthWrites.finishHealthGroup(peer, committedGroup)
+		}
+	}()
 	var tx *sql.Tx
 	var conn *sql.Conn
 	if priority {
@@ -182,20 +209,34 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		response.Error(w, http.StatusConflict, string(deviceworkflow.BindingChanged), "绑定已变化，请重新登录；旧绑定数据不能归入新老人")
 		return
 	}
-	// The nonce and accepted samples share the same commit. In owner-first
-	// mode defer nonce insertion until the final locked device validation.
-	if !lateDeviceLock && !acceptSignedDeviceNonce(w, ctx, tx, d.ID) {
-		return
-	}
 	owner := health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch}
-	cursor, duplicates, err := batch.SaveProtected(ctx, tx, owner, h.Box)
-	if err != nil {
-		if errors.Is(err, health.ErrConflict) {
-			conflict409(w, err.Error())
-		} else {
-			response.Error500(w, logInternalError(err))
+	var cursor int64
+	var duplicates int
+	grouped := false
+	if peer != nil {
+		cursor, grouped, err = h.tryHealthGroup(ctx, tx, d, owner, peer, &combined)
+		if internalError(w, err) {
+			return
 		}
-		return
+		if !grouped {
+			h.healthWrites.finishHealthGroup(peer, nil)
+			peer = nil
+		}
+	}
+	if !grouped {
+		// The nonce and accepted samples share the same commit.
+		if !lateDeviceLock && !acceptSignedDeviceNonce(w, ctx, tx, d.ID) {
+			return
+		}
+		cursor, duplicates, err = batch.SaveProtected(ctx, tx, owner, h.Box)
+		if err != nil {
+			if errors.Is(err, health.ErrConflict) {
+				conflict409(w, err.Error())
+			} else {
+				response.Error500(w, logInternalError(err))
+			}
+			return
+		}
 	}
 	if lateDeviceLock {
 		// An SOS may finish while this upload holds only the owner clock.
@@ -236,7 +277,21 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	trace.End("business_sql", start)
 	start = trace.Start()
 	err = tx.Commit()
+	if grouped {
+		if err == nil {
+			committedGroup = &healthGroupResult{cursor: cursor}
+		} else {
+			committedGroup = &healthGroupResult{err: errGroupCommitUnknown}
+		}
+	}
 	trace.End("commit", start)
+	if err != nil && grouped {
+		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{err: errGroupCommitUnknown})
+		peer = nil
+		logInternalError(err)
+		writeHealthCommitUnknown(w)
+		return
+	}
 	if internalError(w, err) {
 		return
 	}
@@ -253,7 +308,18 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	}
 	// Enqueue derived work before releasing the owner domain so local commits
 	// preserve order. The worker never holds a DB connection or a write slot.
-	h.advanceCoreAfterCommit(owner, &batch, req.Samples)
+	if grouped {
+		samples := make([]health.Sample, 0, len(req.Samples)+len(peer.upload.req.Samples))
+		samples = append(samples, req.Samples...)
+		samples = append(samples, peer.upload.req.Samples...)
+		h.advanceCoreAfterCommit(owner, &combined, samples)
+		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{cursor: cursor})
+		cursor -= int64(len(peer.upload.req.Samples))
+		peer = nil
+		observability.Default.Add("yihe_health_group_commits_total", 1)
+	} else {
+		h.advanceCoreAfterCommit(owner, &batch, req.Samples)
+	}
 	trace.End("post_commit_projection", start)
 	h.healthWrites.release(req.DeviceNo)
 	admitted = false

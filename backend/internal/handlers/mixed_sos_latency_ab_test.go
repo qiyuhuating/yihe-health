@@ -3,6 +3,9 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +55,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
 	physical := mixedPhysicalEnabled(t, fixed)
+	burst := os.Getenv("MIXED_GROUP_BURSTS") == "1"
+	if burst && (!physical || !fixed) {
+		t.Fatal("group burst requires fixed physical workload")
+	}
+	var duplicateSamples, nonceCounter atomic.Int64
+	groupBefore := healthGroupMetric("yihe_health_group_commits_total")
+	fallbackBefore := healthGroupMetric("yihe_health_group_fallback_total")
 	pool := dbtest.Fixture(t)
 	compactMode := os.Getenv("MIXED_COMPACT_HISTORY")
 	if compactMode != "" {
@@ -207,7 +218,26 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 				urlPath = "/api/v1/device/sos"
 			}
 		}
-		resp, err := client.Post(server.URL+urlPath, "application/json", bytes.NewReader(body))
+		var resp *http.Response
+		if burst {
+			req, e := http.NewRequest("POST", server.URL+urlPath, bytes.NewReader(body))
+			if e != nil {
+				return 0, 0, e
+			}
+			device := payload.(map[string]any)["deviceNo"].(string)
+			nonce := fmt.Sprintf("mixed-group-%020d", nonceCounter.Add(1))
+			ts := strconv.FormatInt(time.Now().Unix(), 10)
+			digest := sha256.Sum256(body)
+			mac := hmac.New(sha256.New, []byte(testSecret))
+			mac.Write([]byte(device + ":" + ts + ":" + nonce + ":" + hex.EncodeToString(digest[:])))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Device-Timestamp", ts)
+			req.Header.Set("X-Device-Nonce", nonce)
+			req.Header.Set("X-Device-Signature", hex.EncodeToString(mac.Sum(nil)))
+			resp, err = client.Do(req)
+		} else {
+			resp, err = client.Post(server.URL+urlPath, "application/json", bytes.NewReader(body))
+		}
 		if err != nil {
 			return 0, 0, err
 		}
@@ -224,8 +254,12 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		if err = json.Unmarshal(data, &out); err != nil || resp.StatusCode != 200 || out["returnCode"] != "1111" {
 			return ms, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, data)
 		}
-		if path == "/batch" && (out["accepted"] != float64(batchSize) || out["duplicates"] != float64(0)) {
-			return ms, resp.StatusCode, fmt.Errorf("invalid batch ack: %s", data)
+		if path == "/batch" {
+			duplicates, ok := out["duplicates"].(float64)
+			if out["accepted"] != float64(batchSize) || !ok || duplicates < 0 || duplicates > batchSize || float64(int(duplicates)) != duplicates || (!burst && duplicates != 0) {
+				return ms, resp.StatusCode, fmt.Errorf("invalid batch ack: %s", data)
+			}
+			duplicateSamples.Add(int64(duplicates))
 		}
 		return ms, resp.StatusCode, nil
 	}
@@ -371,7 +405,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		for w := 1; w <= workers; w++ {
 			writers.Go(func() {
 				device := fmt.Sprintf("WATCH%03d", w)
-				o, d := mixedFixedArrivals(t.Context(), scheduleStart.Add(time.Duration(w-1)*healthPeriod/time.Duration(workers)), healthPeriod, healthOffers, func(v int, scheduled time.Time) {
+				runUpload := func(v int, scheduled time.Time) {
 					samples := make([]health.Sample, batchSize)
 					source, sourceDevice := "synthetic", device
 					if seriesMode != "" {
@@ -396,7 +430,28 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 					} else {
 						healthMS = append(healthMS, ms)
 					}
-				})
+				}
+				period, count := healthPeriod, healthOffers
+				run := runUpload
+				if burst {
+					period, count = 3*healthPeriod, healthOffers/3
+					run = func(v int, scheduled time.Time) {
+						var pair sync.WaitGroup
+						for i := 0; i < 3; i++ {
+							version := (v-1)*3 + i + 1
+							pair.Go(func() { runUpload(version, scheduled) })
+							if i < 2 {
+								time.Sleep(2 * time.Millisecond)
+							}
+						}
+						pair.Wait()
+					}
+				}
+				o, d := mixedFixedArrivals(t.Context(), scheduleStart.Add(time.Duration(w-1)*period/time.Duration(workers)), period, count, run)
+				if burst {
+					o *= 3
+					d *= 3
+				}
 				mu.Lock()
 				offered += o
 				dropped += d
@@ -521,13 +576,22 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM care_incident").Scan(&incidents); err != nil || incidents != len(sosMS) {
 		t.Fatalf("durable incidents=%d err=%v", incidents, err)
 	}
-	if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM health_change").Scan(&changes); err != nil || changes != len(healthMS)*batchSize {
+	if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM health_change").Scan(&changes); err != nil || int64(changes) != int64(len(healthMS)*batchSize)-duplicateSamples.Load() {
 		t.Fatalf("durable changes=%d ack=%d err=%v", changes, len(healthMS)*batchSize, err)
 	}
 	stats := func(v []float64) map[string]float64 {
 		sort.Float64s(v)
 		p := func(n int) float64 { return v[(len(v)*n+99)/100-1] }
 		return map[string]float64{"p50_ms": p(50), "p95_ms": p(95), "p99_ms": p(99), "max_ms": v[len(v)-1]}
+	}
+	if burst {
+		var nonces int
+		if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM device_request_nonces").Scan(&nonces); err != nil || nonces != len(healthMS)+len(sosMS) {
+			t.Fatalf("nonce accounting %d health=%d sos=%d err=%v", nonces, len(healthMS), len(sosMS), err)
+		}
+		groups := healthGroupMetric("yihe_health_group_commits_total") - groupBefore
+		fallbacks := healthGroupMetric("yihe_health_group_fallback_total") - fallbackBefore
+		t.Logf("MIXED_GROUP groups=%.0f fallbacks=%.0f duplicate_samples=%d durable_samples=%d nonces=%d", groups, fallbacks, duplicateSamples.Load(), changes, nonces)
 	}
 	if traceSync {
 		spansJSON, err := json.Marshal(commitSpans)
