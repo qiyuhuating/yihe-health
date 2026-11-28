@@ -89,6 +89,17 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			mustExec(t, pool, health.ExperimentalHybridSeriesDDL())
 		}
 	}
+	autoextend := os.Getenv("MIXED_AUTOEXTEND")
+	if autoextend != "" {
+		if !fixed || !burst || compactMode != "" || (autoextend != "default" && autoextend != "large") {
+			t.Fatal("extent comparison requires original fixed burst fixture")
+		}
+		if autoextend == "large" {
+			mustExec(t, pool, "ALTER TABLE health_sample AUTOEXTEND_SIZE=8M")
+			mustExec(t, pool, "ALTER TABLE health_change AUTOEXTEND_SIZE=16M")
+		}
+		logMixedTablespaceSizes(t, pool.DB, "before", autoextend)
+	}
 	seedDevice(t, pool)
 	for i := 2; i <= workers; i++ {
 		mustExec(t, pool, "INSERT INTO oldperson(old_id,name) VALUES(?,?)", i, fmt.Sprintf("resident-%d", i))
@@ -314,6 +325,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		binlogBefore = readRotationBinlogPosition(t, pool.DB)
 	}
 	psTrace := beginMixedPSFileTrace(t, pool.DB)
+	engineTrace := beginMixedEngineTrace(t, pool.DB)
 	start := time.Now()
 	scheduleStart := start.Add(250 * time.Millisecond)
 	feedbackCtx, stopFeedback := context.WithCancel(t.Context())
@@ -560,6 +572,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	stopFeedback()
 	feedbackWG.Wait()
 	elapsed := time.Since(start).Seconds()
+	engineTrace.end(t, pool.DB)
 	endMixedPSFileTrace(t, pool.DB, psTrace)
 	if physical {
 		endPhysical = mixedPhysicalGauges(t, pool.DB)
@@ -576,6 +589,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	}
 	if physical {
 		logMixedPhysicalWrite(t, pool.DB, before, after, initialPhysical, endPhysical, initialFiles, endFiles)
+	}
+	if autoextend != "" {
+		logMixedTablespaceSizes(t, pool.DB, "after", autoextend)
 	}
 	if fixed {
 		binlogAfter := readRotationBinlogPosition(t, pool.DB)

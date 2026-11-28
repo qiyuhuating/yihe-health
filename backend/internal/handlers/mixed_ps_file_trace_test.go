@@ -90,6 +90,11 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 	if err := db.QueryRowContext(t.Context(), "SELECT 'yihe_ps_end'").Scan(&marker); err != nil {
 		t.Fatal(err)
 	}
+	// The native statement and wait timers are distinct. Freeze histories
+	// before export and never clip the file-event stream using statement timers.
+	if _, err := db.ExecContext(t.Context(), "UPDATE performance_schema.setup_consumers SET ENABLED='NO' WHERE NAME IN ('events_waits_history_long','events_statements_history_long')"); err != nil {
+		t.Fatal(err)
+	}
 	var start, end uint64
 	if err := db.QueryRowContext(t.Context(), `SELECT MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_begin'" THEN TIMER_END END), MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_end'" THEN TIMER_START END) FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE()`).Scan(&start, &end); err != nil || end <= start {
 		t.Fatalf("missing trace markers: start=%d end=%d err=%v", start, end, err)
@@ -104,8 +109,8 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 	}
 	defer f.Close()
 	enc := json.NewEncoder(f)
-	capture := func(kind, query string) {
-		rows, err := db.QueryContext(t.Context(), query, end, start)
+	capture := func(kind, query string, args ...any) {
+		rows, err := db.QueryContext(t.Context(), query, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,11 +128,11 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 			t.Fatal(err)
 		}
 	}
-	capture("commit", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/commit' AND TIMER_START<? AND TIMER_END>?`)
+	capture("commit", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/commit' AND TIMER_START<? AND TIMER_END>?`, end, start)
 	// Export only statement labels, never SQL text or sample payload.
-	capture("current_upsert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_sample(%' AND TIMER_START<? AND TIMER_END>?`)
-	capture("history_insert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_change(%' AND TIMER_START<? AND TIMER_END>?`)
-	capture("file", `SELECT THREAD_ID,EVENT_NAME,OPERATION,TIMER_START,TIMER_END,COALESCE(NUMBER_OF_BYTES,0) FROM performance_schema.events_waits_history_long WHERE EVENT_NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog') AND OPERATION IN ('sync','write') AND TIMER_START<? AND TIMER_END>?`)
+	capture("current_upsert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_sample(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
+	capture("history_insert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_change(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
+	capture("file", `SELECT THREAD_ID,EVENT_NAME,OPERATION,TIMER_START,TIMER_END,COALESCE(NUMBER_OF_BYTES,0) FROM performance_schema.events_waits_history_long WHERE EVENT_NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog') AND OPERATION IN ('sync','write') AND TIMER_START IS NOT NULL AND TIMER_END IS NOT NULL`)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,7 @@
 # Native MySQL file event and dirty-page pressure experiments
 
+**Measurement correction (2026-11-28):** Subsequent parent-event tracing found a multi-second offset between normalized statement and wait timers. The previous statement/file overlap, including apparent zero same-thread file waits, is invalid as attribution and must not guide tuning. The old capture also clipped wait events using statement-clock markers, so file-event distributions represent only the captured subset. Independent elapsed latencies, aggregate counters, and controlled pressure comparisons remain recorded. See [engine wait diagnosis](wsl-engine-waits.md) for identity-based attribution.
+
 2026-11-28. Test-only experiment on LEADER WSL2 Linux filesystem, MySQL 8.4.13, Go 1.27.4, GOMAXPROCS=8. Isolated MySQL instance, Unix socket only, O_DIRECT, 256 MiB buffer pool and redo capacity, binlog enabled, `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`. Eight health devices, two SOS streams, real profile/login mix, fixed arrivals. Default business pool configuration (20 connections; no separate SOS pool configured in this run), SOS priority enabled. No production changes.
 
 ## Native trace

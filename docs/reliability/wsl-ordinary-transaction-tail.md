@@ -1,5 +1,7 @@
 # Ordinary health transaction tail: existing-row update and start scheduling
 
+**Measurement correction (2026-11-28):** Subsequent parent-event tracing found a multi-second offset between normalized statement and wait timers. The previous statement/file overlap, including apparent zero same-thread file waits, is invalid as attribution and must not guide tuning. The old capture also clipped wait events using statement-clock markers, so file-event distributions represent only the captured subset. Independent elapsed latencies, aggregate counters, and controlled pressure comparisons remain recorded. See [engine wait diagnosis](wsl-engine-waits.md) for identity-based attribution.
+
 2026-11-28. LEADER WSL2 native Linux filesystem accessed through the online Windows Shellway endpoint and PowerShell 7 after the WSL endpoint went offline; original repository at e951f1a. MySQL 8.4.13, Go 1.27.4, GOMAXPROCS=8, 256 MiB buffer pool/redo, O_DIRECT, Doublewrite on, innodb_flush_log_at_trx_commit=1 and sync_binlog=1. Isolated socket-only instance, pristine logical fixture restored independently each arm. No production deployment, schema change, new encoding, index removal, or same-device grouping.
 
 ## Candidate: known existing rows

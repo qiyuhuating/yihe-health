@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze MySQL's native timer records; overlap is not causal attribution."""
+"""Analyze captured durations. Never correlate statement and wait clocks."""
 import argparse
 from bisect import bisect_right
 from collections import defaultdict
@@ -76,7 +76,6 @@ def analyze(records):
     commits = []
     statements = defaultdict(list)
     sizes = defaultdict(int)
-    thread_groups = defaultdict(list)
     for r in records:
         a, b = r["start_ps"], r["end_ps"]
         if not 0 < a <= b:
@@ -90,19 +89,14 @@ def analyze(records):
             if r["operation"].lower() not in ("sync", "write"):
                 raise ValueError("unexpected operation")
             groups[k].append((a, b))
-            thread_groups[k, r["thread"]].append((a,b))
             if r["operation"].lower() == "write":
                 sizes[k] += r.get("bytes", 0)
         else:
             raise ValueError("unexpected event kind")
     if not commits or not groups["redo.sync"] or not groups["binlog.sync"]:
         raise ValueError("missing commit or log sync records")
-    coverage = {k: Coverage(v) for k, v in groups.items()}
     page = Coverage([iv for k, v in groups.items()
                      if k.startswith(("data.", "doublewrite.")) for iv in v])
-    logs = Coverage(groups["redo.sync"] + groups["binlog.sync"])
-    thread_coverage = {k: Coverage(v) for k,v in thread_groups.items()}
-    concurrent = Coverage(intersection(page.intervals, logs.intervals))
     commit_stats = stats([b-a for a,b,_ in commits])
     tail_threshold = sorted(b-a for a,b,_ in commits)[(len(commits)*99+99)//100-1]
     tail = [(a,b,th) for a,b,th in commits if b-a >= tail_threshold]
@@ -111,18 +105,12 @@ def analyze(records):
         "files": {k: {**stats([b-a for a,b in v]), "bytes":sizes[k]}
                   for k,v in sorted(groups.items())},
         "tail_count":len(tail),
-        "tail_overlap_ms": {
-            k: sum(c.overlap(a,b) for a,b,_ in tail)/len(tail)/1e9
-            for k,c in coverage.items()
-        },
-        "tail_log_union_ms":sum(logs.overlap(a,b) for a,b,_ in tail)/len(tail)/1e9,
-        "tail_page_union_ms":sum(page.overlap(a,b) for a,b,_ in tail)/len(tail)/1e9,
-        "tail_page_log_concurrent_ms":sum(concurrent.overlap(a,b) for a,b,_ in tail)/len(tail)/1e9,
-        "tail_same_thread_overlap_ms": {
-            k: sum(thread_coverage[k,th].overlap(a,b) for a,b,th in tail
-                   if (k,th) in thread_coverage)/len(tail)/1e9
-            for k in groups
-        },
+        "cross_clock_attribution": "unavailable: statement and wait timer domains differ; use engine parent-event trace",
+        "tail_overlap_ms": None,
+        "tail_log_union_ms": None,
+        "tail_page_union_ms": None,
+        "tail_page_log_concurrent_ms": None,
+        "tail_same_thread_overlap_ms": None,
         "log_sync_by_page_active_at_start": {},
     }
     for k in ("redo.sync","binlog.sync"):
@@ -131,7 +119,7 @@ def analyze(records):
             "active": stats([b-a for a,b in v if page.active(a)]),
             "inactive": stats([b-a for a,b in v if not page.active(a)]),
         }
-    # Overlap on normalized native timer intervals, not causal attribution.
+    # Statement-to-statement overlap uses the same clock; file attribution does not.
     stage_intervals = {**statements, "commit": commits}
     stage_coverage = {k: Coverage((a,b) for a,b,_ in v) for k,v in stage_intervals.items()}
     result["statement_stages"] = {}
@@ -143,13 +131,10 @@ def analyze(records):
         result["statement_stages"][stage] = {
             **stats(durations), "tail_count": len(slow),
             "tail_mean_ms": mean(lambda a,b,th:b-a),
-            "tail_log_sync_union_ms": mean(lambda a,b,th:logs.overlap(a,b)),
-            "tail_page_io_union_ms": mean(lambda a,b,th:page.overlap(a,b)),
-            "tail_file_overlap_ms": {k: mean(lambda a,b,th,c=c:c.overlap(a,b)) for k,c in coverage.items()},
-            "tail_same_thread_file_overlap_ms": {
-                k: mean(lambda a,b,th,k=k:thread_coverage[k,th].overlap(a,b) if (k,th) in thread_coverage else 0)
-                for k in coverage
-            },
+            "tail_log_sync_union_ms": None,
+            "tail_page_io_union_ms": None,
+            "tail_file_overlap_ms": None,
+            "tail_same_thread_file_overlap_ms": None,
             "tail_other_stage_overlap_ms": {
                 k: mean(lambda a,b,th,c=c:c.overlap(a,b))
                 for k,c in stage_coverage.items() if k != stage

@@ -23,12 +23,12 @@ class NativeTraceTest(unittest.TestCase):
         stage=result['statement_stages']['current_upsert']
         self.assertEqual(stage['p99_ms'],6)
         self.assertEqual(stage['tail_other_stage_overlap_ms']['commit'],5)
-        self.assertEqual(stage['tail_same_thread_file_overlap_ms']['doublewrite.write'],3)
-        self.assertEqual(result['tail_log_union_ms'],8)
-        self.assertEqual(result['tail_page_union_ms'],6)
-        self.assertEqual(result['tail_page_log_concurrent_ms'],5)
-        self.assertEqual(result['tail_same_thread_overlap_ms']['redo.sync'],0)
-        self.assertEqual(result['tail_same_thread_overlap_ms']['binlog.sync'],5)
+        self.assertIsNone(stage['tail_same_thread_file_overlap_ms'])
+        self.assertIsNone(result['tail_log_union_ms'])
+        self.assertIsNone(result['tail_page_union_ms'])
+        self.assertIsNone(result['tail_page_log_concurrent_ms'])
+        self.assertIsNone(result['tail_same_thread_overlap_ms'])
+        self.assertIsNone(result['tail_same_thread_overlap_ms'])
         self.assertEqual(result['log_sync_by_page_active_at_start']['binlog.sync']['active']['count'],1)
         self.assertEqual(result['log_sync_by_page_active_at_start']['redo.sync']['inactive']['count'],1)
 
