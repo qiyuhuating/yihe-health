@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Fail-closed experiment eligibility, not a production availability gate.
+
+Historical VHDMP telemetry cannot certify a current benchmark. The current
+gate requires complete pre/post probes and repeated same-config workload.
+All thresholds are explicit experimental policy, not MySQL or SSD guarantees.
+"""
+import argparse
+import csv
+import importlib.util
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+def load_module(name, filename):
+    spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(filename))
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+vhdmp=load_module("vhdmp","summarize-vhdmp-flush-history.py")
+barriers=load_module("barriers","summarize-durable-barriers.py")
+
+POLICY=dict(max_history_age_seconds=7200,min_history_count=512,
+            max_probe_gap_seconds=10,probe_rounds=256,
+            probe_p99_limit_ms=12,probe_max_limit_ms=64,
+            max_aa_p99_ratio=1.5,max_aa_flush_mean_ratio=1.5,
+            max_health_reject_fraction=.05,history_tail_warning_ms=256)
+
+def utc(s):
+    d=datetime.fromisoformat(s.strip())
+    if d.tzinfo is None:
+        raise ValueError("timestamp missing offset")
+    return d.timestamp()
+
+def historical(path, benchmark_start, expected_path):
+    rows=json.loads(path.read_text(encoding="utf-8-sig"))
+    if any({f["name"]:f["value"] for f in e["fields"]}["VhdFile"].casefold()!=expected_path.casefold() for e in rows):
+        raise ValueError("wrong VHD path")
+    eligible=[r for r in vhdmp.summarize(rows) if utc(r["utc"])<=benchmark_start]
+    if not eligible:
+        return {"status":"unknown","reason":"no prior summary"}
+    latest=max(eligible,key=lambda r:utc(r["utc"]))
+    age=benchmark_start-utc(latest["utc"])
+    if age>POLICY["max_history_age_seconds"] or latest["count"]<POLICY["min_history_count"]:
+        return {"status":"unknown","age_seconds":age,"latest":latest,"reason":"stale or sparse prior summary"}
+    return {"status":"warning" if latest["over_256ms"] else "observed",
+            "age_seconds":age,"latest":latest}
+
+def inspect_probe(path, edge, pre):
+    d=json.loads(path.read_text())
+    if d["mode"]!="serial" or d["warm"] is not True or d["rounds"]!=POLICY["probe_rounds"] or d["bytes_written"]!=256*(8192+32768):
+        raise ValueError("unexpected probe workload")
+    start,end=d["start_unix_ns"]/1e9,d["end_unix_ns"]/1e9
+    gap=edge-end if pre else start-edge
+    if not start<end or not 0<=gap<=POLICY["max_probe_gap_seconds"]:
+        raise ValueError("probe not adjacent to benchmark")
+    if set(d["files"])!={"redo","binlog"}:
+        raise ValueError("missing lanes")
+    metrics={k:v["sync"] for k,v in d["files"].items()}
+    for m in metrics.values():
+        if m["count"]!=POLICY["probe_rounds"] or not 0<m["p50_ms"]<=m["p99_ms"]<=m["max_ms"]:
+            raise ValueError("invalid probe distribution")
+    ok=all(m["p99_ms"]<=POLICY["probe_p99_limit_ms"] and m["max_ms"]<=POLICY["probe_max_limit_ms"] for m in metrics.values())
+    return dict(pass_probe=ok,gap_seconds=gap,metrics=metrics)
+
+def post_history(path, prior_path, start, end, expected_path):
+    prior=json.loads(prior_path.read_text(encoding="utf-8-sig"))
+    rows=json.loads(path.read_text(encoding="utf-8-sig"))
+    old={e["record"] for e in prior}
+    if any({f["name"]:f["value"] for f in e["fields"]}["VhdFile"].casefold()!=expected_path.casefold() for e in rows):
+        raise ValueError("wrong post VHD path")
+    relevant=[]
+    for r in vhdmp.summarize(rows):
+        if r["record"] in old:continue
+        stamp=utc(r["utc"])
+        seconds=int(r["interval"].split()[0])
+        if stamp>=start and stamp-seconds<=end:relevant.append(r)
+    return {"new_overlapping_summaries":relevant,
+            "status":"warning" if any(r["over_256ms"] for r in relevant) else ("observed" if relevant else "no_new_overlapping_summary")}
+
+def host_context(path, arms):
+    # Host writes are not per-request Flush timings. Retain counter wraps/
+    # resets as invalid intervals rather than assuming a counter width.
+    with path.open(encoding="utf-8-sig") as f:
+        rows=list(csv.DictReader(f))
+    valid,invalid=[],[]
+    for a,b in zip(rows,rows[1:]):
+        f=int(b["frequency"])
+        dt=(int(b["ticks"])-int(a["ticks"]))/f if f>0 else 0
+        count=int(b["write_count"])-int(a["write_count"])
+        ticks=int(b["write_ticks"])-int(a["write_ticks"])
+        end=utc(b["utc"])
+        if min(count,ticks)<0 or dt<=0 or int(a["frequency"])!=f:
+            invalid.append(dict(utc=b["utc"],seconds=dt,write_count_delta=count,write_ticks_delta=ticks))
+            continue
+        valid.append((end-dt,end,count,ticks/f*1000,int(b["queue"])))
+    by_arm={}
+    for arm in arms:
+        r=[x for x in valid if arm["start"]<=x[0] and x[1]<=arm["end"]]
+        n=sum(x[2] for x in r)
+        by_arm[arm["name"]]=dict(intervals=len(r),covered_seconds=sum(x[1]-x[0] for x in r),
+                                 write_mean_ms=sum(x[3] for x in r)/n if n else None,
+                                 max_sampled_queue=max((x[4] for x in r),default=None))
+    return dict(samples=len(rows),invalid_intervals=invalid,arms=by_arm)
+
+def evaluate(root, expected_path):
+    arms=[]
+    reasons=[]
+    for name in ("A1","A2","A3","A4"):
+        f=root/f"{name}.log"
+        start,end=utc(f.with_suffix(".start").read_text()),utc(f.with_suffix(".end").read_text())
+        if start>=end or (arms and start<=arms[-1]["end"]):
+            raise ValueError("invalid arm ordering")
+        s=f.read_text()
+        if "\nPASS\n" not in s:
+            raise ValueError("incomplete test "+name)
+        counts=re.findall(r"FIXED offered=(\d+) completed=(\d+) rejected=(\d+) queue_dropped=(\d+) sos_offered=(\d+) sos_dropped=(\d+)",s)
+        if len(counts)!=1:
+            raise ValueError("missing or repeated accounting")
+        offered,accepted,rejected,dropped,sos,sos_drop=map(int,counts[0])
+        if offered!=960 or sos!=200 or accepted+rejected+dropped!=offered:
+            raise ValueError("workload changed")
+        physical=[json.loads(l.split("MIXED_PHYSICAL_WRITE ",1)[1]) for l in s.splitlines() if "MIXED_PHYSICAL_WRITE " in l]
+        responses=[json.loads(l.split("MIXED_SOS_AB ",1)[1]) for l in s.splitlines() if "MIXED_SOS_AB " in l]
+        if len(physical)!=1 or len(responses)!=1:
+            raise ValueError("missing metrics")
+        h=sorted((int(k),v) for k,v in physical[0]["traffic"]["schema_commit_histogram_ps_upper"].items())
+        n=sum(v for _,v in h)
+        if n<=0:raise ValueError("empty histogram")
+        count=0
+        for upper,v in h:
+            count+=v
+            if count*100>=n*99:
+                p99=upper/1e9
+                break
+        d=responses[0]
+        if d["health_count"]!=accepted or d["sos_count"]!=sos-sos_drop:
+            raise ValueError("response accounting mismatch")
+        before=inspect_probe(root/f"{name}-pre.json",start,True)
+        after=inspect_probe(root/f"{name}-post.json",end,False)
+        disk=barriers.disk_delta(f.with_suffix(".disk-before"),f.with_suffix(".disk-after"))
+        if not disk["disk_flushes"] or not disk["disk_flush_mean_ms"]:
+            raise ValueError("missing flush evidence")
+        if not before["pass_probe"] or not after["pass_probe"]:reasons.append(name+": probe tail exceeds limit")
+        if dropped or sos_drop:reasons.append(name+": queue drop")
+        if rejected/offered>POLICY["max_health_reject_fraction"]:reasons.append(name+": health reject fraction exceeds limit")
+        arms.append(dict(name=name,start=start,end=end,commit_p99_upper_ms=p99,health=accepted,
+                         rejected=rejected,health_queue_drops=dropped,sos=d["sos_count"],sos_p99_ms=d["sos"]["p99_ms"],
+                         pre=before,post=after,**disk))
+    ratios={}
+    for metric,limit in (("commit_p99_upper_ms",POLICY["max_aa_p99_ratio"]),("disk_flush_mean_ms",POLICY["max_aa_flush_mean_ratio"])):
+        vals=[a[metric] for a in arms]
+        ratio=max(vals)/min(vals)
+        ratios[metric]=ratio
+        if ratio>limit:reasons.append(metric+": A/A ratio exceeds limit")
+    history=historical(root/"vhdmp-pre.json",arms[0]["start"],expected_path)
+    if history["status"]=="unknown":reasons.append("missing fresh historical evidence")
+    post=post_history(root/"vhdmp-post.json",root/"vhdmp-pre.json",arms[0]["start"],arms[-1]["end"],expected_path)
+    return dict(eligible=not reasons,reasons=reasons,policy=POLICY,history=history,post_history=post,ratios=ratios,arms=arms,host_context=host_context(root/"host.csv",arms) if (root/"host.csv").exists() else None)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root",type=Path)
+    p.add_argument("--vhd-path",required=True)
+    p.add_argument("--require-pass",action="store_true")
+    a=p.parse_args()
+    result=evaluate(a.root,a.vhd_path)
+    print(json.dumps(result,indent=2))
+    if a.require_pass and not result["eligible"]:raise SystemExit(2)
