@@ -8,6 +8,7 @@ const routes = [
   { name: 'devices', hash: '/operations/devices', label: '设备管理', shell: '.device .collection-heading', data: '.device-table-name', match: 'Navigation QA device' },
   { name: 'notices', hash: '/operations/notices', label: '公告管理', group: '公告与互动', shell: '.announcement-toolbar', data: '.managed-notices-desktop .el-table__body td', match: 'Navigation QA notice' }
 ]
+const candidate = Boolean(process.env.CARE_NAV_CANDIDATE_DIST)
 const repetitions = Number(process.env.CARE_NAV_AB_ROUNDS || 5)
 assert.ok(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 20)
 
@@ -54,7 +55,7 @@ const delta = (before, after) => Object.fromEntries(['ScriptDuration', 'LayoutDu
 const pct = (xs, p) => [...xs].sort((a,b) => a-b)[Math.ceil(xs.length * p)-1]
 const stats = xs => ({ n: xs.length, p50: +pct(xs,.5).toFixed(2), p95: +pct(xs,.95).toFixed(2), max: +Math.max(...xs).toFixed(2) })
 
-run(async ({ page, context, base, report, setRole }) => {
+run(async ({ page, context, base, report, setRole, setAssetVariant }) => {
   setRole('ADMIN')
   await context.route('**/api/v1/operations/snapshot', route => route.fulfill({ json: {returnCode:'1111',snapshot:{health:{heartRate:1,bloodPressure:0,sleep:0},totalResidents:1,activeLocationAlerts:0,activeCareIncidents:0,overdueCareIncidents:0,pendingNotifications:0,failedNotifications:0,staleNotifications:0,activeDevices:1,offlineDevices:0,lowBatteryDevices:0,unboundDevices:0,capturedAt:'2026-11-28T00:00:00Z'}} }))
   await context.route('**/api/v1/device/list', route => route.fulfill({json:{returnCode:'1111',devices:[{deviceId:1,deviceNo:'QA-001',alias:'Navigation QA device',online:1,battery:76}],total:1,onlineCount:1}}))
@@ -62,7 +63,7 @@ run(async ({ page, context, base, report, setRole }) => {
   await page.setViewportSize({width:1440,height:900})
   let variant = 'A'
   // Both variants use the same document interception. Only preload hints differ.
-  await page.route(url => url.origin === base && url.pathname === '/', async route => {
+  if (!candidate) await page.route(url => url.origin === base && url.pathname === '/', async route => {
     const response = await route.fetch()
     let body = await response.text()
     if (variant === 'B') {
@@ -84,6 +85,7 @@ run(async ({ page, context, base, report, setRole }) => {
   for (let round=0; round<repetitions; round++) {
     for (const arm of ['A','B','B','A']) {
       variant = arm
+      if (candidate) setAssetVariant(arm)
       for (const spec of routes) {
         await page.goto(base + '/?nav=' + spec.name + '#' + spec.hash, {waitUntil:'domcontentloaded'})
         const result = await page.evaluate(() => window.__navProbe)
@@ -101,6 +103,7 @@ run(async ({ page, context, base, report, setRole }) => {
   }
   // Measure warmed in-app clicks separately, using A only; no font-hint claim on warm routes.
   variant = 'A'
+  if (candidate) setAssetVariant('A')
   await page.goto(base + '/?nav=overview#/operations/overview')
   await page.evaluate(() => window.__navProbe)
   for(let round=-1;round<repetitions*4;round++) for (const spec of [routes[1],routes[2],routes[0]]) {
@@ -113,6 +116,21 @@ run(async ({ page, context, base, report, setRole }) => {
     const result=await page.evaluate(()=>window.__navProbe)
     if(round>=0) samples.push({variant:'A',mode:'warm-click',route:spec.name,...result,cdpMs:delta(before,await metrics(cdp))})
   }
+  if (candidate) {
+    for (const suffix of ['A','B','A2']) {
+      setAssetVariant(suffix === 'B' ? 'B' : 'A')
+      for (const width of [1440,390]) for (const spec of routes) {
+        await page.setViewportSize({width,height:900})
+        await page.goto(base + '/?nav=' + spec.name + '#' + spec.hash)
+        await page.waitForSelector(spec.shell)
+        if (width === 1440) await page.evaluate(() => window.__navProbe)
+        else if (spec.name === 'overview') await page.locator(spec.data + ':visible').filter({hasText:/^1$/}).first().waitFor()
+        else await page.getByText(spec.match,{exact:true}).filter({visible:true}).first().waitFor()
+        await page.evaluate(async () => {await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})
+        await page.screenshot({path:path.join(__dirname,'artifacts/screenshots/font-'+spec.name+'-'+width+'-'+suffix+'.png'),animations:'disabled'})
+      }
+    }
+  }
   assert.deepEqual(report.pageErrors,[])
   assert.deepEqual(report.missingAssets,[])
   const summary=[]
@@ -121,6 +139,6 @@ run(async ({ page, context, base, report, setRole }) => {
     if(!rows.length)continue
     summary.push({mode,variant:arm,route:spec.name,shell:stats(rows.map(s=>s.shellMs)),content:stats(rows.map(s=>s.contentMs)),script:stats(rows.map(s=>s.cdpMs.ScriptDuration)),layout:stats(rows.map(s=>s.cdpMs.LayoutDuration)),style:stats(rows.map(s=>s.cdpMs.RecalcStyleDuration)),...(mode==='cold-document'?{fontReady:stats(rows.map(s=>s.fontReadyMs))}:{})})
   }
-  fs.writeFileSync(path.join(__dirname,'artifacts/navigation-resource-ab.json'),JSON.stringify({environment:'production Chromium with mocked API, diagnostic only', source:process.env.CARE_NAV_SOURCE || 'unspecified', browser:page.context().browser().version(), samples,summary},null,2))
+  fs.writeFileSync(path.join(__dirname,'artifacts/navigation-resource-ab.json'),JSON.stringify({experiment:candidate?'font-subset':'font-preload',environment:'production Chromium with mocked API, diagnostic only', source:process.env.CARE_NAV_SOURCE || 'unspecified', browser:page.context().browser().version(), samples,summary},null,2))
   console.log(JSON.stringify(summary.map(({mode,variant,route,shell,content,fontReady})=>({mode,variant,route,shell,content,fontReady}))))
 }).catch(e=>{console.error(e);process.exitCode=1})

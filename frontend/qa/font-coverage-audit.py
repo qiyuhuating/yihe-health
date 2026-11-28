@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 css = (root / 'src/assets/css/fonts.css').read_text(encoding='utf-8')
 font_root = root / 'public/static/fonts/source-han-serif-sc'
 parts = {}
-for match in re.finditer(r'url\("/static/fonts/source-han-serif-sc/([^"]+)"\)[^}]*unicode-range:\s*([^;]+)', css):
+for match in re.finditer(r'url\("/static/fonts/source-han-serif-sc/([^"?]+)(?:\?v=[0-9a-f]+)?"\)[^}]*unicode-range:\s*([^;]+)', css):
     name, ranges = match.groups()
     points = set()
     for value in ranges.split(','):

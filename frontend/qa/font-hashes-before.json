@@ -1,7 +1,7 @@
 [
   {
     "file": "frontend/public/static/fonts/font-notices.md",
-    "sha256": "f9372cd98b229e3ff64137d487e9f6ebd9373efbe7ab76bd95be65ef710e8bd7"
+    "sha256": "abbe38df86ab50580eb167b2d80afa2378a92725336d9566e0753cb5bd3ff6b0"
   },
   {
     "file": "frontend/public/static/fonts/source-han-serif-LICENSE.txt",
@@ -261,7 +261,7 @@
   },
   {
     "file": "frontend/public/static/fonts/source-han-serif-sc/ui-common.woff2",
-    "sha256": "9b0d5ba6e2a84dc58e90dc8d0f76b09d6f6e513f07a94f9685ddb66c0eef894c"
+    "sha256": "7f697b5f04aa25f58261d8ffd430d1cef6baa6b08abc4a42a91245186b04e8b9"
   },
   {
     "file": "frontend/public/static/fonts/source-serif-4-italic.woff2",
@@ -277,6 +277,6 @@
   },
   {
     "file": "frontend/src/assets/css/fonts.css",
-    "sha256": "9d422127644d97cc03f574e9f57a4501c38fd1ed5d2f0b04d1232de732ded7c4"
+    "sha256": "e3447d2cf6d807a9e294e48eabd85e6612b777dfe4f229732504e958f0c2f631"
   }
 ]
