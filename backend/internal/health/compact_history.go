@@ -18,6 +18,7 @@ const (
 	historyBinary
 	historyPacked
 	historyPackedSlab
+	historyTextRows // diagnostic baseline: original independent text envelopes
 )
 
 // Experimental selection is restricted to fixtures with a MEDIUMBLOB column.

@@ -357,6 +357,28 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 		event := &input[index]
 		capacity += len(event.payload) + len(event.id) + len(ownerTail) + len(`{"sampleId":"`) + 20 + len(`,"sample":`) + 1
 	}
+	if mode == historyText && box != nil && len(events) >= 4 {
+		// Bound the pooled ciphertext slab. Larger batches keep the original
+		// independently owned envelope path.
+		total, largest := 0, 0
+		for _, index := range events {
+			event := &input[index]
+			size := len(event.payload) + len(event.id) + len(ownerTail) + len(`{"sampleId":"`) + 20 + len(`,"sample":`) + 1
+			if size > maxProjectionCipherBytes {
+				total = 0
+				break
+			}
+			total += box.EncodedSize(size)
+			largest = max(largest, size)
+			if total > historyLimits[len(historyLimits)-1] {
+				total = 0
+				break
+			}
+		}
+		if total > 0 {
+			return appendTextHistoryRows(args, o, input, events, box, ownerTail, total, largest)
+		}
+	}
 	history := borrowHistoryBuffer(capacity)
 	var payloads []byte
 	if history == nil {
