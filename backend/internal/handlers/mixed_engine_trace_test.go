@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type engineThread struct {
@@ -22,10 +23,11 @@ type engineThread struct {
 	Slices     uint64 `json:"slices"`
 }
 type engineTrace struct {
-	dir      string
-	pid      int
-	before   []engineThread
-	detailed bool
+	dir                             string
+	pid                             int
+	before                          []engineThread
+	detailed                        bool
+	waitResetBefore, waitResetAfter int64
 }
 
 func engineQuery(t *testing.T, db *sql.DB, query string, args ...any) {
@@ -201,10 +203,12 @@ func beginMixedEngineTrace(t *testing.T, db *sql.DB) *engineTrace {
 	engineQuery(t, db, "TRUNCATE performance_schema.events_waits_summary_by_thread_by_event_name")
 	engineQuery(t, db, "TRUNCATE performance_schema.events_waits_summary_global_by_event_name")
 	engineQuery(t, db, "TRUNCATE performance_schema.events_statements_history_long")
-	if detailed {
-		engineQuery(t, db, "TRUNCATE performance_schema.events_waits_history_long")
-	}
 	x := &engineTrace{dir: dir, pid: pid, detailed: detailed}
+	if detailed {
+		x.waitResetBefore = time.Now().UnixNano()
+		engineQuery(t, db, "TRUNCATE performance_schema.events_waits_history_long")
+		x.waitResetAfter = time.Now().UnixNano()
+	}
 	x.before = engineThreads(t, db, pid)
 	var marker string
 	if err = db.QueryRowContext(t.Context(), "SELECT 'yihe_engine_begin'").Scan(&marker); err != nil {
@@ -251,7 +255,9 @@ func (x *engineTrace) end(t *testing.T, db *sql.DB) {
 	after := engineThreads(t, db, x.pid)
 	// Freeze both histories before exporting. Wait and statement timers use
 	// different clocks; only statement history is clipped by its own markers.
+	freezeBefore := time.Now().UnixNano()
 	engineQuery(t, db, "UPDATE performance_schema.setup_consumers SET ENABLED='NO' WHERE NAME IN ('events_waits_history_long','events_statements_history_long')")
+	freezeAfter := time.Now().UnixNano()
 	var start, end, wc, sc, wl, sl uint64
 	if err := db.QueryRowContext(t.Context(), `SELECT MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_engine_begin'" THEN TIMER_END END),MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_engine_end'" THEN TIMER_START END) FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE()`).Scan(&start, &end); err != nil || end <= start {
 		t.Fatalf("engine marker: %v", err)
@@ -268,7 +274,7 @@ func (x *engineTrace) end(t *testing.T, db *sql.DB) {
 	if x.detailed {
 		engineExport(t, db, filepath.Join(x.dir, "waits-full.tsv"), `SELECT THREAD_ID,EVENT_ID,EVENT_NAME,TIMER_START,TIMER_END,COALESCE(NESTING_EVENT_ID,0),COALESCE(NESTING_EVENT_TYPE,''),OPERATION FROM performance_schema.events_waits_history_long WHERE TIMER_START IS NOT NULL AND TIMER_END IS NOT NULL AND (EVENT_NAME LIKE 'wait/synch/%' OR EVENT_NAME LIKE 'wait/io/file/%') ORDER BY THREAD_ID,EVENT_ID`)
 	}
-	raw, err := json.Marshal(map[string]any{"before": x.before, "after": after, "start_ps": start, "end_ps": end, "wait_history": wc, "wait_capacity": wl, "statement_history": sc, "statement_capacity": sl, "detailed": x.detailed})
+	raw, err := json.Marshal(map[string]any{"before": x.before, "after": after, "start_ps": start, "end_ps": end, "wait_history": wc, "wait_capacity": wl, "statement_history": sc, "statement_capacity": sl, "detailed": x.detailed, "wait_reset_before_unix_ns": x.waitResetBefore, "wait_reset_after_unix_ns": x.waitResetAfter, "wait_freeze_before_unix_ns": freezeBefore, "wait_freeze_after_unix_ns": freezeAfter})
 	if err != nil {
 		t.Fatal(err)
 	}
