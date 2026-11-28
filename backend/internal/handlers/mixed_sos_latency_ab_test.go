@@ -313,6 +313,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	stop := make(chan struct{})
 	var writers sync.WaitGroup
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
+	dailyMode := os.Getenv("MIXED_DAILY_REFRESH")
+	if dailyMode != "" {
+		if !fixed || !physical || !burst || workers != 8 || seriesMode != "" || (dailyMode != "single" && dailyMode != "batch") {
+			t.Fatal("daily background comparison requires 8-worker fixed physical burst fixture")
+		}
+		seedMixedDailyBackground(t, h)
+	}
 	configureMixedPSFileTrace(t, pool.DB)
 	prepareMixedFlushPressure(t, pool.DB)
 	var initialPhysical, endPhysical, initialFiles, endFiles map[string]uint64
@@ -334,6 +341,20 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	storageBefore := readStorageTuningCounters(t, pool.DB, storageArm)
 	start := time.Now()
 	scheduleStart := start.Add(250 * time.Millisecond)
+	var dailyMS []float64
+	if dailyMode != "" {
+		writers.Go(func() {
+			for cycle := range 2 {
+				time.Sleep(time.Until(scheduleStart.Add(time.Duration(2+cycle*2) * time.Second)))
+				started := time.Now()
+				if err := runMixedDailyBackground(t.Context(), h, dailyMode); err != nil {
+					fail(err)
+					return
+				}
+				dailyMS = append(dailyMS, float64(time.Since(started))/float64(time.Millisecond))
+			}
+		})
+	}
 	feedbackCtx, stopFeedback := context.WithCancel(t.Context())
 	defer stopFeedback()
 	var feedbackWG sync.WaitGroup
@@ -594,6 +615,10 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	}
 	if firstErr != nil {
 		t.Fatal(firstErr)
+	}
+	if dailyMode != "" {
+		checkMixedDailyBackground(t, h)
+		t.Logf("MIXED_DAILY_REFRESH mode=%s cycles=%d cycle_ms=%v rows=32", dailyMode, len(dailyMS), dailyMS)
 	}
 	if physical {
 		logMixedPhysicalWrite(t, pool.DB, before, after, initialPhysical, endPhysical, initialFiles, endFiles)

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"time"
 
@@ -31,13 +32,40 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 			return err
 		}
 	}
-	ids, err := db.QueryList(ctx, h.DB, db.ScanValue[string], "SELECT cache_key FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
+	return h.refreshDirtyDaily(ctx)
+}
+
+func (h *Handler) refreshDirtyDaily(ctx context.Context) error {
+	type dailyTask struct {
+		id    string
+		owner int64
+	}
+	tasks, err := db.QueryList(ctx, h.DB, func(rows *sql.Rows) (dailyTask, error) {
+		var task dailyTask
+		err := rows.Scan(&task.id, &task.owner)
+		return task, err
+	}, "SELECT cache_key,old_id FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err = health.RefreshDaily(ctx, h.DB, id, h.Box); err != nil {
-			return err
+	// Preserve oldest-owner-first selection, without mixing owners in a
+	// publication transaction or waiting to accumulate a larger batch.
+	groups := make(map[int64][]string)
+	var owners []int64
+	for _, task := range tasks {
+		if len(groups[task.owner]) == 0 {
+			owners = append(owners, task.owner)
+		}
+		groups[task.owner] = append(groups[task.owner], task.id)
+	}
+	for _, owner := range owners {
+		ids := groups[owner]
+		for len(ids) > 0 {
+			n := min(len(ids), health.DailyRefreshBatchLimit)
+			if err = health.RefreshDailyBatch(ctx, h.DB, owner, ids[:n], h.Box); err != nil {
+				return err
+			}
+			ids = ids[n:]
 		}
 	}
 	return nil
