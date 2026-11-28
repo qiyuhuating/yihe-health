@@ -81,6 +81,12 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 	input := make([]preparedSample, 0, len(samples))
 	values := make([]float64, len(samples))
 	minimumVersion := samples[0].Version
+	// Modest chunks reduce repeated growth for ordinary records. An oversized
+	// allocation is not retained for subsequent records.
+	var arena []byte
+	if len(samples) > 1 {
+		arena = make([]byte, 0, min(len(samples)*256, 32768))
+	}
 	for i, s := range samples {
 		if device != nil && s.SourceDevice != *device {
 			return PreparedBatch{}, ErrSourceDeviceMismatch
@@ -90,7 +96,28 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 			return PreparedBatch{}, err
 		}
 		minimumVersion = min(minimumVersion, s.Version)
-		b, err := marshalSampleFast(s)
+		var b []byte
+		if len(samples) == 1 {
+			b, err = marshalSampleFast(s)
+		} else {
+			start := len(arena)
+			// Reserve a modest chunk when the preceding one is nearly full.
+			if cap(arena)-start < 256 {
+				arena = make([]byte, 0, min((len(samples)-i)*256, 32768))
+				start = 0
+			}
+			encoded, encodeErr := appendSampleFast(arena, s)
+			err = encodeErr
+			if err == nil {
+				b = encoded[start:len(encoded):len(encoded)]
+				// Retain only moderate chunks for subsequent records.
+				if cap(encoded) <= 65536 {
+					arena = encoded
+				} else {
+					arena = nil
+				}
+			}
+		}
 		if err != nil {
 			return PreparedBatch{}, err
 		}
