@@ -71,6 +71,10 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		h.healthWrites.urgentLimit = min(n, healthWriteUrgentConcurrency)
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
+	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
+	if latestRef && (!warmLatest || compactMode != "packed") {
+		t.Fatal("latest reference experiment requires warm latest and packed history")
+	}
 	if warmLatest {
 		for i := 1; i <= workers; i++ {
 			if _, err := health.Latest(t.Context(), pool, int64(i), h.Box); err != nil {
@@ -106,6 +110,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			ctx := health.WithExperimentalCompactHistory(r.Context())
 			if compactMode == "packed" {
 				ctx = health.WithExperimentalPackedHistory(r.Context())
+			}
+			if latestRef {
+				ctx = health.WithExperimentalLatestReference(ctx)
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -483,6 +490,21 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatalf("missing commit spans: %v", err)
 		}
 		t.Logf("MIXED_COMMIT_SPANS %s", spansJSON)
+	}
+	if warmLatest && compactMode == "packed" {
+		var size, count, refs int64
+		if err := pool.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(OCTET_LENGTH(payload_cipher)),0),COUNT(*),COALESCE(SUM(payload_cipher=0x01),0) FROM health_sample_latest").Scan(&size, &count, &refs); err != nil {
+			t.Fatal(err)
+		}
+		if count == 0 || (latestRef && refs != count) || (!latestRef && refs != 0) {
+			t.Fatalf("unexpected latest reference counts %d/%d", refs, count)
+		}
+		if latestRef {
+			if err := health.VerifyLatestReferences(t.Context(), pool.DB, h.Box); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("MIXED_LATEST_STORAGE ref=%t bytes=%d rows=%d references=%d", latestRef, size, count, refs)
 	}
 	if compactMode != "" {
 		var size, count, binaryCount int64

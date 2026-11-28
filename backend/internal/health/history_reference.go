@@ -17,9 +17,9 @@ import (
 // restoring a matching backup or materializing every reference before use.
 const sampleHistoryReference = "\x01"
 
-const sampleResolvedTail = ".payload_cipher=0x01 THEN CONCAT(0x01,COALESCE((SELECT hc.payload_cipher FROM health_change hc WHERE hc.revision="
-const SampleCipherSQL = "CASE WHEN health_sample" + sampleResolvedTail + "health_sample.revision AND hc.old_id=health_sample.old_id AND hc.sample_id=health_sample.sample_id),_binary'')) ELSE health_sample.payload_cipher END"
-const AliasedSampleCipherSQL = "CASE WHEN s" + sampleResolvedTail + "s.revision AND hc.old_id=s.old_id AND hc.sample_id=s.sample_id),_binary'')) ELSE s.payload_cipher END"
+const sampleResolvedTail = ".payload_cipher AS BINARY)=0x01 THEN CONCAT(0x01,COALESCE((SELECT hc.payload_cipher FROM health_change hc WHERE hc.revision="
+const SampleCipherSQL = "CASE WHEN CAST(health_sample" + sampleResolvedTail + "health_sample.revision AND hc.old_id=health_sample.old_id AND hc.sample_id=health_sample.sample_id),_binary'')) WHEN LEFT(CAST(health_sample.payload_cipher AS BINARY),1)=0x01 THEN _binary'' ELSE health_sample.payload_cipher END"
+const AliasedSampleCipherSQL = "CASE WHEN CAST(s" + sampleResolvedTail + "s.revision AND hc.old_id=s.old_id AND hc.sample_id=s.sample_id),_binary'')) WHEN LEFT(CAST(s.payload_cipher AS BINARY),1)=0x01 THEN _binary'' ELSE s.payload_cipher END"
 
 // The reference is never considered an authenticated value. Missing,
 // malformed and substituted history records fail closed.
@@ -66,7 +66,7 @@ func checkedHistorySample(payload []byte, id string, owner, revision int64) (jso
 // authenticates every referenced envelope.
 func VerifySampleReferenceIntegrity(ctx context.Context, p db.RowQuerier) error {
 	var broken bool
-	err := p.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM health_sample s LEFT JOIN health_change c ON c.revision=s.revision AND c.old_id=s.old_id AND c.sample_id=s.sample_id WHERE s.payload_cipher=0x01 AND (c.payload_cipher IS NULL OR c.payload IS NOT NULL))").Scan(&broken)
+	err := p.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM health_sample s LEFT JOIN health_change c ON c.revision=s.revision AND c.old_id=s.old_id AND c.sample_id=s.sample_id WHERE LEFT(CAST(s.payload_cipher AS BINARY),1)=0x01 AND (CAST(s.payload_cipher AS BINARY)<>0x01 OR c.payload_cipher IS NULL OR c.payload IS NOT NULL))").Scan(&broken)
 	if err != nil {
 		return err
 	}

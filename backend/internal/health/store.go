@@ -260,6 +260,9 @@ func (batch *PreparedBatch) StatisticsProjectionChanges(o Owner) ([]Record, erro
 // Each history event views its own span in one transaction-private buffer.
 // Exec consumes these bytes before the argument buffer is reused.
 func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint8, box *securestore.Box, mode historyEncoding) ([]any, *historyBuffer, error) {
+	if mode == historyPackedSlab && box != nil {
+		return appendPackedSlabRows(args, o, input, events, box)
+	}
 	if mode == historyPacked && box != nil {
 		var scratch []byte
 		ownerID := any(o.OldID)

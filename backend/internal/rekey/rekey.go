@@ -139,6 +139,9 @@ func walkAll(ctx context.Context, pool *sql.DB, box *securestore.Box, options Op
 	if err := health.VerifySampleReferenceIntegrity(ctx, pool); err != nil {
 		return nil, err
 	}
+	if err := health.VerifyLatestReferences(ctx, pool, box); err != nil {
+		return nil, err
+	}
 	columns := make([]Column, 0, len(targets()))
 	for _, t := range targets() {
 		column, err := walk(ctx, pool, box, t, options, apply)

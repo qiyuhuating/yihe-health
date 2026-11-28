@@ -4,6 +4,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -20,20 +21,34 @@ func compactScope(scope, id string) string {
 }
 
 func (b *Box) SealCompactBytes(text []byte, scope string) ([]byte, error) {
+	return b.AppendCompactBytes(nil, text, scope)
+}
+
+// CompactOverhead reports exact header, nonce and tag length for this key.
+func (b *Box) CompactOverhead() int {
+	return 2 + len(b.active) + b.aead.NonceSize() + b.aead.Overhead()
+}
+
+// AppendCompactBytes appends one independent authenticated envelope. The
+// caller owns dst and must keep its backing storage immutable until I/O ends.
+// The plaintext must not alias dst. Each envelope uses its own random nonce.
+func (b *Box) AppendCompactBytes(dst, text []byte, scope string) ([]byte, error) {
 	if b == nil {
 		return nil, errors.New("encryption key is not configured")
 	}
 	id := b.active
 	n := b.aead.NonceSize()
 	header := 2 + len(id)
-	out := make([]byte, header+n, header+n+len(text)+b.aead.Overhead())
-	out[0], out[1] = CompactPrefix[0], byte(len(id))
-	copy(out[2:], id)
-	nonce := out[header:]
+	start := len(dst)
+	dst = slices.Grow(dst, len(text)+b.CompactOverhead())
+	dst = dst[:start+header+n]
+	dst[start], dst[start+1] = CompactPrefix[0], byte(len(id))
+	copy(dst[start+2:], id)
+	nonce := dst[start+header:]
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return b.aead.Seal(out, nonce, text, []byte(compactScope(scope, id))), nil
+	return b.aead.Seal(dst, nonce, text, []byte(compactScope(scope, id))), nil
 }
 
 func compactHeader(text string) (id, body string, err error) {

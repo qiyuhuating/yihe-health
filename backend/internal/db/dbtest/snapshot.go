@@ -35,21 +35,27 @@ func fixtureIdentity(t testing.TB, ctx context.Context, pool *db.Database) (name
 func mysqlClient(t testing.TB, ctx context.Context, server string) func(string, []string, []byte) []byte {
 	t.Helper()
 	cfg, err := mysql.ParseDSN(os.Getenv("TEST_MYSQL_DSN"))
-	if err != nil || cfg.Net != "tcp" {
-		t.Fatal("MySQL fixture snapshot requires a dedicated TCP test DSN")
+	if err != nil || (cfg.Net != "tcp" && cfg.Net != "unix") {
+		t.Fatal("MySQL fixture snapshot requires a dedicated TCP or Unix socket test DSN")
 	}
-	host, port, err := net.SplitHostPort(cfg.Addr)
-	if err != nil {
-		t.Fatal(err)
+	var host, port string
+	if cfg.Net == "tcp" {
+		host, port, err = net.SplitHostPort(cfg.Addr)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	container := os.Getenv("TEST_MYSQL_CONTAINER_ID")
-	if container != "" && !fixtureContainer.MatchString(container) {
-		t.Fatal("expected an isolated MySQL fixture container ID")
+	if container != "" && (cfg.Net != "tcp" || !fixtureContainer.MatchString(container)) {
+		t.Fatal("expected an isolated MySQL fixture container ID and TCP DSN")
 	}
 	client := func(tool string, args []string, input []byte) []byte {
 		t.Helper()
 		program := tool
 		invocation := []string{"--no-defaults", "--protocol=TCP", "--host=" + host, "--port=" + port, "--user=" + cfg.User}
+		if cfg.Net == "unix" {
+			invocation = []string{"--no-defaults", "--protocol=SOCKET", "--socket=" + cfg.Addr, "--user=" + cfg.User}
+		}
 		if container != "" {
 			program = "docker"
 			invocation = []string{"exec", "-i", "-e", "MYSQL_PWD", container, tool,
@@ -183,4 +189,12 @@ func MySQLSnapshot(t testing.TB) *db.Database {
 		t.Logf("snapshot setup: create/open=%s cold migration/capture=%s", created.Sub(started), archiveReady.Sub(created))
 	}
 	return pool
+}
+
+// RestoreMySQLCopy imports a fixture archive into a separately owned empty schema.
+func RestoreMySQLCopy(t testing.TB, ctx context.Context, archive []byte) *db.Database {
+	t.Helper()
+	target := emptyMySQL(t, false)
+	RestoreMySQL(t, ctx, target, archive)
+	return target
 }

@@ -36,7 +36,7 @@ func BenchmarkHistoryEncoding(b *testing.B) {
 	for _, mode := range []struct {
 		name     string
 		encoding historyEncoding
-	}{{"text", historyText}, {"binary", historyBinary}, {"packed", historyPacked}} {
+	}{{"text", historyText}, {"binary", historyBinary}, {"packed", historyPacked}, {"slab", historyPackedSlab}} {
 		b.Run(mode.name, func(b *testing.B) {
 			args := make([]any, 0, len(samples)*5)
 			b.ReportAllocs()

@@ -17,6 +17,7 @@ const (
 	historyText historyEncoding = iota
 	historyBinary
 	historyPacked
+	historyPackedSlab
 )
 
 // Experimental selection is restricted to fixtures with a MEDIUMBLOB column.
@@ -25,6 +26,9 @@ func WithExperimentalCompactHistory(ctx context.Context) context.Context {
 }
 func WithExperimentalPackedHistory(ctx context.Context) context.Context {
 	return context.WithValue(ctx, compactHistoryKey{}, historyPacked)
+}
+func WithExperimentalPackedSlab(ctx context.Context) context.Context {
+	return context.WithValue(ctx, compactHistoryKey{}, historyPackedSlab)
 }
 func compactHistoryEncoding(ctx context.Context) historyEncoding {
 	mode, _ := ctx.Value(compactHistoryKey{}).(historyEncoding)

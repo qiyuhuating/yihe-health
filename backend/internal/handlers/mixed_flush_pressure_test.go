@@ -17,17 +17,19 @@ func prepareMixedFlushPressure(t *testing.T, db *sql.DB) {
 	if arm == "" {
 		return
 	}
-	if os.Getenv("MIXED_PS_FILE_MODE") != "1" || os.Getenv("MIXED_PS_FILE_TRACE") == "" {
+	if arm != "drain" && (os.Getenv("MIXED_PS_FILE_MODE") != "1" || os.Getenv("MIXED_PS_FILE_TRACE") == "") {
 		t.Fatal("flush challenge requires exclusive native file tracing")
 	}
 	var threshold float64
 	switch arm {
+	case "drain":
+		// Restore original thresholds before the measured load.
 	case "baseline":
 		threshold = 90
 	case "eager":
 		threshold = 1
 	default:
-		t.Fatal("MIXED_FLUSH_PRESSURE must be baseline or eager")
+		t.Fatal("MIXED_FLUSH_PRESSURE must be drain, baseline or eager")
 	}
 	ctx := t.Context()
 	var oldMax, oldLow float64
@@ -69,7 +71,11 @@ func prepareMixedFlushPressure(t *testing.T, db *sql.DB) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if err := set(ctx, threshold, 0); err != nil {
+	lowTarget := 0.0
+	if arm == "drain" {
+		threshold, lowTarget = oldMax, oldLow
+	}
+	if err := set(ctx, threshold, lowTarget); err != nil {
 		t.Fatal(err)
 	}
 	var actual, low float64
@@ -77,7 +83,7 @@ func prepareMixedFlushPressure(t *testing.T, db *sql.DB) {
 	if err := db.QueryRowContext(ctx, "SELECT @@GLOBAL.innodb_max_dirty_pages_pct,@@GLOBAL.innodb_max_dirty_pages_pct_lwm,@@GLOBAL.innodb_flush_log_at_trx_commit,@@GLOBAL.sync_binlog").Scan(&actual, &low, &redo, &binlog); err != nil {
 		t.Fatal(err)
 	}
-	if actual != threshold || low != 0 || redo != 1 || binlog != 1 {
+	if actual != threshold || low != lowTarget || redo != 1 || binlog != 1 {
 		t.Fatalf("unexpected flush configuration: threshold=%v lwm=%v redo=%d binlog=%d", actual, low, redo, binlog)
 	}
 	t.Logf("MIXED_FLUSH_PRESSURE arm=%s initial_dirty_pages=%d threshold=%g lwm=%g redo=%d binlog=%d", arm, dirty, actual, low, redo, binlog)
