@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"yihe-care/internal/db"
+	"yihe-care/internal/observability"
 	"yihe-care/internal/securestore"
 )
 
@@ -40,7 +42,11 @@ func RefreshDailyBatch(ctx context.Context, pool *db.Database, oldID int64, ids 
 	if len(ids) == 1 {
 		return RefreshDaily(ctx, pool, ids[0], box)
 	}
-	results, fallback, err := computeDailyBatch(ctx, pool, oldID, ids, box)
+	compute, publish := computeDailyBatch, publishDailyBatch
+	if enabled, _ := ctx.Value(dailySetSQLKey{}).(bool); enabled {
+		compute, publish = computeDailySetBatch, publishDailySetBatch
+	}
+	results, fallback, err := compute(ctx, pool, oldID, ids, box)
 	if err != nil {
 		return err
 	}
@@ -48,7 +54,7 @@ func RefreshDailyBatch(ctx context.Context, pool *db.Database, oldID int64, ids 
 		if len(results) == 0 {
 			return nil
 		}
-		done, err := publishDailyBatch(ctx, pool, oldID, results, box)
+		done, err := publish(ctx, pool, oldID, results, box)
 		if err != nil || done {
 			return err
 		}
@@ -59,6 +65,13 @@ func RefreshDailyBatch(ctx context.Context, pool *db.Database, oldID int64, ids 
 		}
 	}
 	return nil
+}
+
+// Explicit experiment only. Production scheduling leaves this unset.
+type dailySetSQLKey struct{}
+
+func WithExperimentalDailySetSQL(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dailySetSQLKey{}, true)
 }
 
 func computeDailyBatch(ctx context.Context, pool *db.Database, oldID int64, ids []string, box *securestore.Box) ([]dailyPublication, bool, error) {
@@ -113,11 +126,19 @@ func publishDailyBatch(ctx context.Context, pool *db.Database, oldID int64, resu
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	trace := observability.TransactionTraceFrom(ctx)
+	var hold time.Time
+	defer func() {
+		tx.Rollback()
+		if !hold.IsZero() {
+			trace.End("daily_owner_hold", hold)
+		}
+	}()
 	revision, err := LockOwner(ctx, tx, oldID)
 	if err != nil {
 		return false, err
 	}
+	hold = trace.Start()
 	// Stable row order across maintenance workers. The owner lock also
 	// serializes every health write and ordinary daily publication.
 	sort.Slice(results, func(i, j int) bool { return results[i].id < results[j].id })

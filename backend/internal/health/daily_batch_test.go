@@ -105,14 +105,28 @@ func checkDailyBatch(t *testing.T, p *db.Database, box *securestore.Box, ids []s
 	}
 }
 func TestDailyBatchPublicationAtomicAndStale(t *testing.T) {
+	for _, set := range []bool{false, true} {
+		name := "rows"
+		if set {
+			name = "set"
+		}
+		t.Run(name, func(t *testing.T) { testDailyBatchPublicationAtomicAndStale(t, set) })
+	}
+}
+func testDailyBatchPublicationAtomicAndStale(t *testing.T, set bool) {
 	p, box, ids, correct := dailyBatchFixture(t)
 	ctx := t.Context()
-	results, fallback, err := computeDailyBatch(ctx, p, 1, ids, box)
+	compute, publish := computeDailyBatch, publishDailyBatch
+	if set {
+		ctx = WithExperimentalDailySetSQL(ctx)
+		compute, publish = computeDailySetBatch, publishDailySetBatch
+	}
+	results, fallback, err := compute(ctx, p, 1, ids, box)
 	if err != nil || fallback || len(results) != 4 {
 		t.Fatal(len(results), fallback, err)
 	}
 	correct(2, 136)
-	if done, err := publishDailyBatch(ctx, p, 1, results, box); err != nil || done {
+	if done, err := publish(ctx, p, 1, results, box); err != nil || done {
 		t.Fatal("stale batch accepted", done, err)
 	}
 	dirtyCount := func() int {
@@ -151,7 +165,7 @@ func TestDailyBatchPublicationAtomicAndStale(t *testing.T) {
 	if _, err = p.ExecContext(ctx, "UPDATE metric_daily SET dirty=true WHERE old_id=1"); err != nil {
 		t.Fatal(err)
 	}
-	results, fallback, err = computeDailyBatch(ctx, p, 1, ids, box)
+	results, fallback, err = compute(ctx, p, 1, ids, box)
 	if err != nil || fallback || len(results) != 4 {
 		t.Fatal(len(results), fallback, err)
 	}
@@ -162,7 +176,7 @@ func TestDailyBatchPublicationAtomicAndStale(t *testing.T) {
 	if err = p.QueryRowContext(ctx, "SELECT result_cipher FROM metric_daily WHERE cache_key=?", ids[0]).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if done, err := publishDailyBatch(ctx, p, 1, results, box); err != nil || !done {
+	if done, err := publish(ctx, p, 1, results, box); err != nil || !done {
 		t.Fatal(done, err)
 	}
 	if err = p.QueryRowContext(ctx, "SELECT result_cipher FROM metric_daily WHERE cache_key=?", ids[0]).Scan(&after); err != nil || before != after {
@@ -283,6 +297,52 @@ func TestDailyBatchCommitAB(t *testing.T) {
 		after, to := dailyBatchBinlogPosition(t, p)
 		if file != after || from != to {
 			t.Fatal("clean batch wrote binlog")
+		}
+	}
+}
+
+// A mixed CASE update must retain SQL NULL versus JSON null and never
+// convert a JSON document into a quoted JSON string.
+func TestDailySetMixedPayloads(t *testing.T) {
+	p, box, ids, _ := dailyBatchFixture(t)
+	ctx := t.Context()
+	results, fallback, err := computeDailySetBatch(ctx, p, 1, ids, box)
+	if err != nil || fallback || len(results) != 4 {
+		t.Fatal(len(results), fallback, err)
+	}
+	results[0].result.stored = ProjectionPayload{JSON: []byte(`{"count":7,"mean":71}`)}
+	results[1].result.stored = ProjectionPayload{JSON: []byte("null")}
+	results[1].result.message = "source conflict"
+	results[2].result.stored = ProjectionPayload{}
+	if done, err := publishDailySetBatch(ctx, p, 1, results, box); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	for i, r := range results {
+		var stored ProjectionPayload
+		var message string
+		if err = p.QueryRowContext(ctx, "SELECT result,result_cipher,error_text FROM metric_daily WHERE cache_key=?", r.id).Scan(&stored.JSON, &stored.Cipher, &message); err != nil {
+			t.Fatal(err)
+		}
+		if message != r.result.message {
+			t.Fatal("error text changed", message)
+		}
+		if i == 3 {
+			if stored.Cipher == nil || stored.JSON != nil || *stored.Cipher != *r.result.stored.Cipher {
+				t.Fatal("protected result changed")
+			}
+		} else {
+			if stored.Cipher != nil || (stored.JSON == nil) != (r.result.stored.JSON == nil) {
+				t.Fatal("SQL NULL or cipher changed")
+			}
+			if i == 0 {
+				var v Statistics
+				if err = json.Unmarshal(stored.JSON, &v); err != nil || v.Count != 7 || v.Mean == nil || *v.Mean != 71 {
+					t.Fatal("JSON object changed", string(stored.JSON), err)
+				}
+			}
+			if i == 1 && string(stored.JSON) != "null" {
+				t.Fatal("JSON null changed", string(stored.JSON))
+			}
 		}
 	}
 }

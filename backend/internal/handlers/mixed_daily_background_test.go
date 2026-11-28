@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 
 	"yihe-care/internal/db"
@@ -22,6 +23,9 @@ func seedMixedDailyBackground(t *testing.T, h *Handler) {
 
 func runMixedDailyBackground(ctx context.Context, h *Handler, mode string) error {
 	if mode == "batch" {
+		if os.Getenv("MIXED_DAILY_SET_SQL") == "1" {
+			ctx = health.WithExperimentalDailySetSQL(ctx)
+		}
 		return h.refreshDirtyDaily(ctx)
 	}
 	ids, err := db.QueryList(ctx, h.DB, db.ScanValue[string], "SELECT cache_key FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
