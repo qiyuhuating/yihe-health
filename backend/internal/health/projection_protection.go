@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"yihe-care/internal/securestore"
 )
@@ -83,7 +84,16 @@ func (p ProjectionPayload) open(box *securestore.Box, scope string, scratch *[]b
 	if p.JSON != nil || len(*p.Cipher) > maxProjectionCipherBytes {
 		return nil, errors.New("invalid protected health projection payload")
 	}
-	plain, err := box.OpenBytesReuse(*p.Cipher, scope, scratch)
+	var plain []byte
+	var err error
+	if strings.HasPrefix(scope, "health-change:") && securestore.IsCompact(*p.Cipher) {
+		plain, err = box.OpenCompactBytes(*p.Cipher, scope, scratch)
+		if err == nil && len(plain) > 0 && plain[0] == packedHistoryMarker {
+			plain, err = expandPackedHistory(plain, scope)
+		}
+	} else {
+		plain, err = box.OpenBytesReuse(*p.Cipher, scope, scratch)
+	}
 	if err != nil || !json.Valid(plain) {
 		return nil, errors.New("health projection payload authentication failed")
 	}

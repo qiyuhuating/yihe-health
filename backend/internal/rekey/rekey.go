@@ -289,8 +289,12 @@ func readPage(ctx context.Context, pool *sql.DB, query string, args []any, keyCo
 // even if an old deployment uses a case-insensitive or PAD SPACE collation.
 func compareSwap(ctx context.Context, pool *sql.DB, t target, keys []any, old, replacement string) (bool, error) {
 	query := "UPDATE " + t.table + " SET " + t.column + "=? WHERE " + t.condition() + " AND " + keyTuple(t.keys) + "=" + placeholders(len(keys)) + " AND CAST(" + t.column + " AS BINARY)=CAST(? AS BINARY)"
-	args := append([]any{replacement}, t.keyArgs(keys)...)
-	args = append(args, old)
+	var newValue, oldValue any = replacement, old
+	if t.table == "health_change" && securestore.IsCompact(old) {
+		newValue, oldValue = []byte(replacement), []byte(old)
+	}
+	args := append([]any{newValue}, t.keyArgs(keys)...)
+	args = append(args, oldValue)
 	result, err := pool.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
@@ -312,6 +316,32 @@ func convert(box *securestore.Box, t target, keys []any, stored sql.NullString, 
 		return "", false, nil
 	}
 	envelope := stored.String
+	if t.table == "health_change" && securestore.IsCompact(envelope) {
+		scope := t.fieldScope(keys)
+		plain, err := box.OpenCompactBytes(envelope, scope, nil)
+		if err != nil {
+			counts.Invalid++
+			return "", false, nil
+		}
+		id, err := securestore.CompactKeyID(envelope)
+		if err != nil {
+			return "", false, err
+		}
+		if id != "" && id == box.ActiveKeyID() {
+			counts.Active++
+			return "", false, nil
+		}
+		if id == "" {
+			counts.Legacy++
+		} else {
+			counts.OldKey++
+		}
+		if !apply {
+			return "", false, nil
+		}
+		next, err := box.SealCompactBytes(plain, scope)
+		return string(next), err == nil, err
+	}
 	var wrapper map[string]json.RawMessage
 	if t.format == ruleEnvelope {
 		if json.Unmarshal([]byte(envelope), &wrapper) != nil || wrapper == nil {

@@ -28,17 +28,34 @@ func openHistorySample(p ProjectionPayload, box *securestore.Box, id string, own
 		return nil, errors.New("missing referenced health history payload")
 	}
 	cipher := (*p.Cipher)[len(sampleHistoryReference):]
+	if securestore.IsCompact(cipher) && len(cipher) <= maxProjectionCipherBytes {
+		raw, err := box.OpenCompactBytes(cipher, changePayloadScope(revision, owner, id), scratch)
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) > 0 && raw[0] == packedHistoryMarker {
+			_, _, sample, err := unpackHistory(raw)
+			return sample, err
+		}
+		// The old compact JSON remains on the same authenticated reader path.
+		// Do not decrypt it a second time.
+		return checkedHistorySample(raw, id, owner, revision)
+	}
 	payload, err := (ProjectionPayload{Cipher: &cipher}).open(box, changePayloadScope(revision, owner, id), scratch)
 	if err != nil {
 		return nil, err
 	}
+	return checkedHistorySample(payload, id, owner, revision)
+}
+
+func checkedHistorySample(payload []byte, id string, owner, revision int64) (json.RawMessage, error) {
 	var record struct {
 		SampleID string
 		OldID    int64
 		Revision int64
 		Sample   json.RawMessage
 	}
-	if err = json.Unmarshal(payload, &record); err != nil || record.SampleID != id || record.OldID != owner || record.Revision != revision || len(record.Sample) == 0 || record.Sample[0] != '{' {
+	if err := json.Unmarshal(payload, &record); err != nil || record.SampleID != id || record.OldID != owner || record.Revision != revision || len(record.Sample) == 0 || record.Sample[0] != '{' {
 		return nil, errors.New("referenced health history identity mismatch")
 	}
 	return record.Sample, nil

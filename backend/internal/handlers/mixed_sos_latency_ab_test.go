@@ -49,6 +49,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
 	pool := testDatabase(t)
+	compactMode := os.Getenv("MIXED_COMPACT_HISTORY")
+	if compactMode != "" {
+		if !fixed || (compactMode != "text" && compactMode != "binary" && compactMode != "packed") {
+			t.Fatal("compact comparison requires fixed arrivals and text/binary/packed arm")
+		}
+		mustExec(t, pool, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL")
+	}
 	seedDevice(t, pool)
 	for i := 2; i <= workers; i++ {
 		mustExec(t, pool, "INSERT INTO oldperson(old_id,name) VALUES(?,?)", i, fmt.Sprintf("resident-%d", i))
@@ -92,6 +99,16 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	} else {
 		mux.HandleFunc("/batch", h.healthBatch)
 		mux.HandleFunc("/sos", h.deviceSos)
+	}
+	if compactMode == "binary" || compactMode == "packed" {
+		next := app
+		app = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := health.WithExperimentalCompactHistory(r.Context())
+			if compactMode == "packed" {
+				ctx = health.WithExperimentalPackedHistory(r.Context())
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
 	}
 	var phaseMu sync.Mutex
 	traceSync := os.Getenv("MIXED_TRACE_SYNC") == "1"
@@ -466,6 +483,16 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatalf("missing commit spans: %v", err)
 		}
 		t.Logf("MIXED_COMMIT_SPANS %s", spansJSON)
+	}
+	if compactMode != "" {
+		var size, count, binaryCount int64
+		if err := pool.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(OCTET_LENGTH(payload_cipher)),0),COUNT(*),COALESCE(SUM(LEFT(payload_cipher,1)=0x02),0) FROM health_change").Scan(&size, &count, &binaryCount); err != nil {
+			t.Fatal(err)
+		}
+		if count == 0 || (compactMode != "text" && binaryCount != count) || (compactMode == "text" && binaryCount != 0) {
+			t.Fatalf("invalid history encoding counts: %d/%d", binaryCount, count)
+		}
+		t.Logf("MIXED_COMPACT_HISTORY arm=%s bytes=%d rows=%d binary=%d", compactMode, size, count, binaryCount)
 	}
 	if len(phases) > 0 {
 		stageStats := make(map[string]any, len(phases))

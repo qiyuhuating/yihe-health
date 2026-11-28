@@ -200,7 +200,7 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	// Exec consumes arguments synchronously; reuse the transaction-private backing
 	// array for history instead of allocating another large pointer slice.
 	args = args[:0]
-	args, history, err := appendChangeRows(args, o, input, selection.events, box)
+	args, history, err := appendChangeRows(args, o, input, selection.events, box, compactHistoryEncoding(ctx))
 	defer releaseHistoryBuffer(history)
 	if err != nil {
 		return 0, 0, err
@@ -259,7 +259,21 @@ func (batch *PreparedBatch) StatisticsProjectionChanges(o Owner) ([]Record, erro
 
 // Each history event views its own span in one transaction-private buffer.
 // Exec consumes these bytes before the argument buffer is reused.
-func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint8, box *securestore.Box) ([]any, *historyBuffer, error) {
+func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint8, box *securestore.Box, mode historyEncoding) ([]any, *historyBuffer, error) {
+	if mode == historyPacked && box != nil {
+		var scratch []byte
+		ownerID := any(o.OldID)
+		for _, index := range events {
+			event := &input[index]
+			scratch = packHistory(scratch[:0], o, event.payload)
+			cipher, err := box.SealCompactBytes(scratch, changePayloadScope(event.revision, o.OldID, event.id))
+			if err != nil || len(cipher) > maxProjectionCipherBytes {
+				return nil, nil, errors.New("cannot seal packed health history")
+			}
+			args = append(args, event.revision, ownerID, event.key[:], json.RawMessage(nil), cipher)
+		}
+		return args, nil, nil
+	}
 	var header [128]byte
 	ownerTail := append(header[:0], `","oldId":`...)
 	ownerTail = strconv.AppendInt(ownerTail, o.OldID, 10)
@@ -297,7 +311,16 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 		payloads = append(payloads, event.payload...)
 		payloads = append(payloads, '}')
 		raw := json.RawMessage(payloads[start:len(payloads):len(payloads)])
-		stored, err := protectProjection(box, raw, changePayloadScope(event.revision, o.OldID, event.id))
+		scope := changePayloadScope(event.revision, o.OldID, event.id)
+		if mode == historyBinary && box != nil {
+			cipher, err := box.SealCompactBytes(raw, scope)
+			if err != nil || len(cipher) > maxProjectionCipherBytes {
+				return nil, history, errors.New("cannot seal compact health history payload")
+			}
+			args = append(args, event.revision, ownerID, event.key[:], json.RawMessage(nil), cipher)
+			continue
+		}
+		stored, err := protectProjection(box, raw, scope)
 		if err != nil {
 			return nil, history, err
 		}
