@@ -80,7 +80,7 @@ Set `MYSQL_STATISTICS_MAX_CONNS` (0–64, default 0) to enable a dedicated healt
 
 Health uploads are admitted serially per device, with eight active slots and eight waiting slots per service instance. Optional YIHE_SOS_PRIORITY=1 pauses new uploads from the authenticated SOS device and temporarily reduces the global upload budget to six. Waiting does not hold a SQL connection. It defaults to off; enable only after validating local workload latency.
 
-Optional YIHE_HEALTH_GROUP=1 enables bounded co-commit of compatible same-device requests and defaults to off. YIHE_HEALTH_GROUP_ADAPTIVE=0 disables the adaptive budget. This path is experimental; keep the default unless workload measurements justify enabling it. For an unknown commit outcome, retain the original sample identity, version and content, and retry with a fresh signed nonce; see [API contracts](docs/API_CONTRACTS.md).
+Optional YIHE_HEALTH_GROUP=1 enables bounded co-commit of compatible same-device requests and defaults to off; it also requires YIHE_SOS_PRIORITY=1 and HEALTH_LATE_DEVICE_LOCK disabled. YIHE_HEALTH_GROUP_ADAPTIVE=0 disables the adaptive budget. This path is experimental; keep the default unless workload measurements justify enabling it. For an unknown commit outcome, retain the original sample identity, version and content, and retry with a fresh signed nonce; see [API contracts](docs/API_CONTRACTS.md).
 
 ### Always-on deployments and local Compose
 
