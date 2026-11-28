@@ -55,6 +55,17 @@ func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string
 	if initialize != expectedInit || cache != expectedCache || delay != expectedDelay || threshold != expectedThreshold {
 		t.Fatalf("unexpected settings init=%d cache=%d delay=%d threshold=%d", initialize, cache, delay, threshold)
 	}
+	if mode := os.Getenv("MIXED_REDO_WRITER"); mode != "" {
+		var writer, threads, writeAhead uint64
+		var doublewrite string
+		if err := db.QueryRowContext(t.Context(), "SELECT @@innodb_log_writer_threads,@@innodb_thread_concurrency,@@innodb_log_write_ahead_size,@@innodb_doublewrite").Scan(&writer, &threads, &writeAhead, &doublewrite); err != nil {
+			t.Fatal(err)
+		}
+		if arm != "combined" || os.Getenv("MIXED_STORAGE_PREALLOCATE") != "reserve" || threads != 0 || doublewrite != "ON" || (mode != "on" && mode != "off") || (mode == "on") != (writer == 1) {
+			t.Fatal("invalid redo writer comparison")
+		}
+		t.Logf("MIXED_REDO_WRITER mode=%s writer=%d concurrency=%d write_ahead=%d doublewrite=%s", mode, writer, threads, writeAhead, doublewrite)
+	}
 	t.Logf("MIXED_STORAGE_SETTINGS arm=%s initialize=%d cache=%d delay=%d threshold=%d flush=%d sync=%d order=%d", arm, initialize, cache, delay, threshold, flush, sync, order)
 	return arm
 }
