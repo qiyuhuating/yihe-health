@@ -62,6 +62,8 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	var duplicateSamples, nonceCounter atomic.Int64
 	groupBefore := healthGroupMetric("yihe_health_group_commits_total")
 	fallbackBefore := healthGroupMetric("yihe_health_group_fallback_total")
+	budgetBefore := healthGroupMetric("yihe_health_group_budget_denied_total")
+	recheckBefore := healthGroupMetric("yihe_health_group_budget_recheck_denied_total")
 	pool := dbtest.Fixture(t)
 	compactMode := os.Getenv("MIXED_COMPACT_HISTORY")
 	if compactMode != "" {
@@ -591,7 +593,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		groups := healthGroupMetric("yihe_health_group_commits_total") - groupBefore
 		fallbacks := healthGroupMetric("yihe_health_group_fallback_total") - fallbackBefore
-		t.Logf("MIXED_GROUP groups=%.0f fallbacks=%.0f duplicate_samples=%d durable_samples=%d nonces=%d", groups, fallbacks, duplicateSamples.Load(), changes, nonces)
+		t.Logf("MIXED_GROUP groups=%.0f fallbacks=%.0f duplicate_samples=%d durable_samples=%d nonces=%d budget_denied=%.0f recheck_denied=%.0f", groups, fallbacks, duplicateSamples.Load(), changes, nonces, healthGroupMetric("yihe_health_group_budget_denied_total")-budgetBefore, healthGroupMetric("yihe_health_group_budget_recheck_denied_total")-recheckBefore)
 	}
 	if traceSync {
 		spansJSON, err := json.Marshal(commitSpans)

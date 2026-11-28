@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"yihe-care/internal/observability"
 	"yihe-care/internal/securestore"
 )
 
@@ -144,6 +145,20 @@ func (batch *PreparedBatch) Save(ctx context.Context, tx *sql.Tx, o Owner) (int6
 // SaveProtected also seals samples, change events and latest-series payloads when
 // the service data key is configured.
 func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box) (int64, int, error) {
+	return batch.saveProtected(ctx, tx, o, box, nil)
+}
+
+// SaveProtectedGroup evaluates all versions under the owner lock before
+// reserving revisions or modifying samples. Admission must either atomically
+// reserve the group nonces and return true, or return false without any DML
+// effects. Any nonsemantic error requires the caller to roll back the tx.
+func (batch *PreparedBatch) SaveProtectedGroup(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box, admit func() (bool, error)) (int64, int, error) {
+	if batch == nil || !batch.requireAllNew || admit == nil {
+		return 0, 0, errors.New("invalid grouped write")
+	}
+	return batch.saveProtected(ctx, tx, o, box, admit)
+}
+func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box, admit func() (bool, error)) (int64, int, error) {
 	if batch == nil || len(batch.input) < 1 || len(batch.input) > 200 {
 		return 0, 0, fmt.Errorf("batch must contain 1..200 samples")
 	}
@@ -155,25 +170,43 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	ids, seen := batch.prepared.ids, batch.prepared.seen
 	// Selection mutates the map, and even a rolled-back save consumes its plan.
 	batch.prepared = ownerPreparation{}
+	trace := observability.TransactionTraceFrom(ctx)
+	started := trace.Start()
 	clock, err := lockOwner(ctx, tx, o.OldID)
+	trace.End("health_owner_lock", started)
 	if err != nil {
 		return 0, 0, err
 	}
+	started = trace.Start()
 	previous, err := loadStoredSamples(ctx, tx, ids, batch.minimumVersion, o.OldID, box)
+	trace.End("health_sample_lookup", started)
 	if err != nil {
 		return 0, 0, err
 	}
+	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
+	trace.End("health_selection", started)
 	if err != nil {
 		return 0, 0, err
 	}
 	if batch.requireAllNew && selection.duplicates != 0 {
 		return 0, 0, ErrGroupDuplicate
 	}
+	if admit != nil {
+		accepted, err := admit()
+		if err != nil {
+			return 0, 0, err
+		}
+		if !accepted {
+			return 0, 0, ErrGroupDeclined
+		}
+	}
 	if len(selection.events) == 0 {
 		return selection.cursor, selection.duplicates, nil
 	}
+	started = trace.Start()
 	revision, err := clock.reserve(ctx, tx, o.OldID, len(selection.events))
+	trace.End("health_revision_reserve", started)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -197,28 +230,40 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 		args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, stored.jsonArgument(), stored.Cipher,
 			s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
 	}
+	started = trace.Start()
 	_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+	trace.End("health_current_upsert", started)
 	if err != nil {
 		return 0, 0, err
 	}
 	// Exec consumes arguments synchronously; reuse the transaction-private backing
 	// array for history instead of allocating another large pointer slice.
 	args = args[:0]
+	started = trace.Start()
 	args, history, err := appendChangeRows(args, o, input, selection.events, box, compactHistoryEncoding(ctx))
+	trace.End("health_history_encode", started)
 	defer releaseHistoryBuffer(history)
 	if err != nil {
 		return 0, 0, err
 	}
+	started = trace.Start()
 	_, err = tx.ExecContext(ctx, batchSQL(batchChanges, len(selection.events)), args...)
+	trace.End("health_history_insert", started)
 	if err != nil {
 		return 0, 0, fmt.Errorf("save health change: %w", err)
 	}
-	if err = refreshLatest(ctx, tx, o, input, selection.final, box); err != nil {
+	started = trace.Start()
+	err = refreshLatest(ctx, tx, o, input, selection.final, box)
+	trace.End("health_latest_refresh", started)
+	if err != nil {
 		return 0, 0, err
 	}
 	// Daily projections are versioned by the committed owner clock.
 	// Invalidation is implicit: no daily row is locked or rewritten here.
-	if err := clock.reserveNext(ctx, tx, o.OldID, revision); err != nil {
+	started = trace.Start()
+	err = clock.reserveNext(ctx, tx, o.OldID, revision)
+	trace.End("health_revision_refill", started)
+	if err != nil {
 		return 0, 0, err
 	}
 	batch.projectionBefore, batch.projectionThrough = clock.revision, revision

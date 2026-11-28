@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"yihe-care/internal/observability"
@@ -18,6 +19,7 @@ import (
 
 func TestHealthGroupSignedHTTPMySQL(t *testing.T) {
 	t.Setenv("YIHE_HEALTH_GROUP", "1")
+	t.Setenv("YIHE_HEALTH_GROUP_ADAPTIVE", "0")
 	t.Setenv("YIHE_SOS_PRIORITY", "1")
 	t.Setenv("YIHE_REQUIRE_SIGNED_DEVICE", "1")
 	t.Setenv("HEALTH_LATE_DEVICE_LOCK", "0")
@@ -285,6 +287,78 @@ func TestHealthGroupSignedHTTPMySQL(t *testing.T) {
 		t.Fatal("true unknown commit retry appended data")
 	}
 	t.Log("actual server COMMIT OK dropped on wire: both HTTP 503; durable history and nonces retained, fresh nonce retry idempotent")
+	// Existing second-row nonce collision exercises statement rollback, not
+	// the same-digest in-memory rejection. First row must not be consumed.
+	a, b = pair(request(13, 83, nonce(20)), request(14, 84, nonce(19)))
+	assert(a, 200, 0)
+	assert(b, 409, 0)
+	if count("health_change") != 13 || count("device_request_nonces") != 18 {
+		t.Fatal("multi-row nonce statement was not atomic")
+	}
+	a, b = pair(request(14, 84, nonce(21)), request(15, 85, nonce(22)))
+	assert(a, 200, 0)
+	assert(b, 200, 0)
+	if count("health_change") != 15 || count("device_request_nonces") != 20 {
+		t.Fatal("nonce fallback recovery")
+	}
+	t.Log("existing second nonce collision rolled back both nonce insertions; valid request independently committed")
+	// A real signed SOS arrives after group version preflight but before
+	// nonce or sample DML. It must force ordinary handling of both uploads.
+	mux.HandleFunc("POST /api/v1/device/sos", h.deviceSos)
+	planReached, planResume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	late := request(16, 86, nonce(23))
+	late = late.WithContext(observability.WithTransactionTrace(late.Context(), func(stage string, _ time.Duration) {
+		if stage == "health_selection" {
+			once.Do(func() { close(planReached); <-planResume })
+		}
+	}))
+	groupsBefore := healthGroupMetric("yihe_health_group_commits_total")
+	if !h.healthWrites.acquire(t.Context(), device) {
+		t.Fatal("hold device")
+	}
+	first = send(late)
+	wait(1)
+	second = send(request(17, 87, nonce(24)))
+	wait(2)
+	h.healthWrites.release(device)
+	select {
+	case <-planReached:
+	case <-time.After(2 * time.Second):
+		close(planResume)
+		t.Fatal("missing group preflight")
+	}
+	sos := send(signedTestRequest(t, "/api/v1/device/sos", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "requestId": "sos-during-group-preflight"}, nonce(25), time.Now()).WithContext(t.Context()))
+	pendingDeadline := time.Now().Add(time.Second)
+	for {
+		h.healthWrites.mu.Lock()
+		pending := h.healthWrites.urgentCount
+		h.healthWrites.mu.Unlock()
+		if pending > 0 {
+			break
+		}
+		if time.Now().After(pendingDeadline) {
+			close(planResume)
+			t.Fatal("SOS did not reach priority admission")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(planResume)
+	assert(receive(first), 200, 0)
+	sw := receive(sos)
+	if sw.Code != 200 || !strings.Contains(sw.Body.String(), "1111") {
+		t.Fatal("SOS after preflight", sw.Code, sw.Body.String())
+	}
+	peerResponse := receive(second)
+	if peerResponse.Code == 503 {
+		assert(receive(send(request(17, 87, nonce(24)))), 200, 0)
+	} else {
+		assert(peerResponse, 200, 0)
+	}
+	if healthGroupMetric("yihe_health_group_commits_total") != groupsBefore || count("health_change") != 17 || count("device_request_nonces") != 23 || count("care_incident") != 1 {
+		t.Fatal("late SOS did not prevent group or preserve durable data")
+	}
+	t.Log("signed SOS arrived during group preflight: group abandoned before nonce/sample DML, both ordinary uploads and SOS persisted")
 
 }
 

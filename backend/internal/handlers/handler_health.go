@@ -69,6 +69,28 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		groupEnabled = config.Enabled("YIHE_HEALTH_GROUP")
 	}
 	groupEnabled = groupEnabled && !lateDeviceLock && h.sosPriorityEnabled()
+	adaptive := h.Cfg.Requests.HealthGroupAdaptive
+	if !h.Cfg.Requests.Loaded {
+		adaptive = config.Setting("YIHE_HEALTH_GROUP_ADAPTIVE") != "0"
+	}
+	adaptive = adaptive && groupEnabled
+	var timing healthGroupTiming
+	if adaptive {
+		timing.units = batch.GroupWorkUnits()
+		originalTrace := trace
+		ctx = observability.WithTransactionTrace(ctx, func(stage string, d time.Duration) {
+			switch stage {
+			case "health_history_encode", "health_history_insert":
+				timing.history += d
+			case "health_owner_lock", "health_sample_lookup", "health_selection":
+				timing.preflight += d
+			}
+			if originalTrace != nil {
+				originalTrace(stage, d)
+			}
+		})
+		trace = observability.TransactionTraceFrom(ctx)
+	}
 	var upload *queuedHealthUpload
 	if groupEnabled {
 		upload = &queuedHealthUpload{req: &req, batch: &batch}
@@ -143,7 +165,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	var combined health.PreparedBatch
 	var committedGroup *healthGroupResult
 	if groupEnabled {
-		peer, combined = h.healthWrites.takeHealthGroup(&req, &batch)
+		peer, combined = h.healthWrites.takeHealthGroup(&req, &batch, adaptive)
 	}
 	if peer != nil {
 		combined.PrepareOwner(health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch})
@@ -192,7 +214,11 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	lockStart := trace.Start()
 	trace.End("bound_device_lock", start)
+	if adaptive && peer != nil {
+		timing.units = combined.GroupWorkUnits()
+	}
 	start = trace.Start()
 	if d.No != req.DeviceNo {
 		hwFail(w, "DEVICE_AUTH_FAILED", "设备号或密钥不正确，或设备已停用")
@@ -214,19 +240,27 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	var duplicates int
 	grouped := false
 	if peer != nil {
-		cursor, grouped, err = h.tryHealthGroup(ctx, tx, d, owner, peer, &combined)
+		cursor, grouped, err = h.tryHealthGroup(ctx, tx, d, owner, peer, &combined, lockStart)
 		if internalError(w, err) {
 			return
 		}
 		if !grouped {
+			if adaptive {
+				timing.units = batch.GroupWorkUnits()
+			}
 			h.healthWrites.finishHealthGroup(peer, nil)
 			peer = nil
 		}
 	}
 	if !grouped {
 		// The nonce and accepted samples share the same commit.
-		if !lateDeviceLock && !acceptSignedDeviceNonce(w, ctx, tx, d.ID) {
-			return
+		if !lateDeviceLock {
+			nonceStart := trace.Start()
+			ok := acceptSignedDeviceNonce(w, ctx, tx, d.ID)
+			trace.End("health_nonce_single", nonceStart)
+			if !ok {
+				return
+			}
 		}
 		cursor, duplicates, err = batch.SaveProtected(ctx, tx, owner, h.Box)
 		if err != nil {
@@ -271,12 +305,21 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	if err = touchHealthDevice(ctx, tx, d.ID, time.Now()); internalError(w, err) {
+	touchStart := trace.Start()
+	err = touchHealthDevice(ctx, tx, d.ID, time.Now())
+	trace.End("health_device_touch", touchStart)
+	if internalError(w, err) {
 		return
 	}
 	trace.End("business_sql", start)
 	start = trace.Start()
 	err = tx.Commit()
+	var commitElapsed, lockElapsed time.Duration
+	if trace != nil {
+		ended := time.Now()
+		commitElapsed = ended.Sub(start)
+		lockElapsed = ended.Sub(lockStart)
+	}
 	if grouped {
 		if err == nil {
 			committedGroup = &healthGroupResult{cursor: cursor}
@@ -284,7 +327,27 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 			committedGroup = &healthGroupResult{err: errGroupCommitUnknown}
 		}
 	}
-	trace.End("commit", start)
+	if err == nil && priority {
+		// The physical device row lock has been released. Do not keep an SOS
+		// waiting while recording diagnostics or publishing a projection.
+		h.healthWrites.finishTransaction(req.DeviceNo)
+		conn.Close()
+	}
+	if adaptive {
+		timing.hold = lockElapsed
+		timing.commit = commitElapsed
+		h.healthWrites.observeGroupCost(grouped, timing)
+	}
+	if trace != nil {
+		if !lateDeviceLock {
+			if grouped {
+				trace("health_group_lock_hold", lockElapsed)
+			} else {
+				trace("health_single_lock_hold", lockElapsed)
+			}
+		}
+		trace("commit", commitElapsed)
+	}
 	if err != nil && grouped {
 		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{err: errGroupCommitUnknown})
 		peer = nil
@@ -296,12 +359,6 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	start = trace.Start()
-	if priority {
-		// COMMIT released the physical device lock. Let SOS proceed now,
-		// but retain the upload's owner slot until projection publication.
-		h.healthWrites.finishTransaction(req.DeviceNo)
-		conn.Close()
-	}
 	committed = true
 	if !lateDeviceLock {
 		h.healthHints.put(d, time.Now())

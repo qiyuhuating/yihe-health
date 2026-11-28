@@ -3,6 +3,7 @@ package health
 import "errors"
 
 var ErrGroupDuplicate = errors.New("group requires all-new versions")
+var ErrGroupDeclined = errors.New("group declined before write")
 
 // JoinFreshBatches copies independently prepared inputs. The narrow fast path
 // rejects duplicates before durable writes; callers may fall back independently.
@@ -45,4 +46,14 @@ func JoinFreshBatches(first, second *PreparedBatch) (PreparedBatch, bool) {
 		input[i].revision = 0
 	}
 	return PreparedBatch{input: input, minimumVersion: min(first.minimumVersion, second.minimumVersion), requireAllNew: true}, true
+}
+
+// GroupWorkUnits counts canonical encoded bytes and rows, before acquiring a
+// SQL connection. It is an estimate input, not a guarantee of lock duration.
+func (batch *PreparedBatch) GroupWorkUnits() int {
+	bytes := 0
+	for _, s := range batch.input {
+		bytes += len(s.payload)
+	}
+	return len(batch.input) + (bytes+255)/256
 }

@@ -20,15 +20,17 @@ const healthWriteUrgentConcurrency = 6
 const healthWriteQueueWait = 200 * time.Millisecond
 
 type healthWriteWaiter struct {
-	device   string
-	owner    []int64
-	ctx      context.Context
-	deadline time.Time
-	ready    chan struct{}
-	granted  bool
-	upload   *queuedHealthUpload
-	joined   bool
-	result   *healthGroupResult
+	device                            string
+	owner                             []int64
+	ctx                               context.Context
+	deadline                          time.Time
+	ready                             chan struct{}
+	granted                           bool
+	upload                            *queuedHealthUpload
+	joined                            bool
+	adaptiveGroup                     bool
+	groupLeaderUnits, groupTotalUnits int
+	result                            *healthGroupResult
 }
 
 type healthWriteAdmission struct {
@@ -45,6 +47,7 @@ type healthWriteAdmission struct {
 	waiting         chan struct{}
 	waiters         []*healthWriteWaiter
 	changed         chan struct{}
+	groupBudget     healthGroupBudget
 }
 
 func newHealthWriteAdmission() healthWriteAdmission {
