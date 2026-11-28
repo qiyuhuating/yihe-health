@@ -171,7 +171,7 @@ func beginMixedEngineTrace(t *testing.T, db *sql.DB) *engineTrace {
 	if detailed {
 		condition = "NAME IN ('wait/synch/sxlock/innodb/fil_space_latch','wait/synch/mutex/innodb/log_writer_mutex','wait/synch/mutex/innodb/log_flusher_mutex','wait/synch/mutex/innodb/log_sn_mutex','wait/synch/mutex/innodb/log_files_mutex','wait/synch/mutex/innodb/flush_list_mutex','wait/synch/mutex/innodb/buf_pool_free_list_mutex','wait/synch/mutex/innodb/buf_pool_LRU_list_mutex','wait/synch/mutex/innodb/lock_wait_mutex','wait/synch/cond/innodb/commit_cond') OR NAME LIKE 'wait/synch/cond/sql/MYSQL_BIN_LOG::%' OR NAME LIKE 'wait/synch/mutex/sql/MYSQL_BIN_LOG::%'"
 	}
-	engineQuery(t, db, "UPDATE performance_schema.setup_instruments SET ENABLED='YES',TIMED='YES' WHERE "+condition+" OR NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog')")
+	engineQuery(t, db, "UPDATE performance_schema.setup_instruments SET ENABLED='YES',TIMED='YES' WHERE "+condition+" OR NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog','wait/io/file/sql/binlog_cache')")
 	engineQuery(t, db, "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME IN ('events_statements_current','events_statements_history_long','events_statements_cpu','events_waits_current')")
 	enabled := "NO"
 	if detailed {

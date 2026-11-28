@@ -1,0 +1,91 @@
+package handlers
+
+import (
+	"database/sql"
+	"os"
+	"testing"
+)
+
+type storageTuningCounters struct {
+	CacheFileInstrumented bool
+	CacheUse              uint64
+	CacheDisk             uint64
+	BinlogMisc            uint64
+	BinlogCacheFileWrites uint64
+	BinlogCacheFileBytes  uint64
+}
+
+func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string {
+	t.Helper()
+	arm := os.Getenv("MIXED_STORAGE_TUNING")
+	if arm == "" {
+		return ""
+	}
+	if !fixed || !burst || os.Getenv("MIXED_STORAGE_ROOT") == "" {
+		t.Fatal("storage tuning requires isolated fixed burst workload")
+	}
+	var datadir string
+	var initialize, cache, flush, sync, order, delay, threshold uint64
+	if err := db.QueryRowContext(t.Context(), "SELECT @@datadir,@@innodb_extend_and_initialize,@@binlog_cache_size,@@innodb_flush_log_at_trx_commit,@@sync_binlog,@@binlog_order_commits,@@binlog_group_commit_sync_delay,@@binlog_group_commit_sync_no_delay_count").Scan(&datadir, &initialize, &cache, &flush, &sync, &order, &delay, &threshold); err != nil {
+		t.Fatal(err)
+	}
+	if datadir != os.Getenv("MIXED_STORAGE_ROOT")+"/data/" || flush != 1 || sync != 1 || order != 1 {
+		t.Fatal("wrong isolated server or durability settings")
+	}
+	expectedInit, expectedCache, expectedDelay, expectedThreshold := uint64(1), uint64(32768), uint64(0), uint64(0)
+	switch arm {
+	case "baseline":
+	case "allocate":
+		expectedInit = 0
+	case "cache":
+		expectedCache = 131072
+	case "combined":
+		expectedInit = 0
+		expectedCache = 131072
+	case "delay":
+		expectedCache = 131072
+		expectedDelay = 100
+		expectedThreshold = 4
+	default:
+		t.Fatal("unknown storage tuning arm")
+	}
+	if initialize != expectedInit || cache != expectedCache || delay != expectedDelay || threshold != expectedThreshold {
+		t.Fatalf("unexpected settings init=%d cache=%d delay=%d threshold=%d", initialize, cache, delay, threshold)
+	}
+	t.Logf("MIXED_STORAGE_SETTINGS arm=%s initialize=%d cache=%d delay=%d threshold=%d flush=%d sync=%d order=%d", arm, initialize, cache, delay, threshold, flush, sync, order)
+	return arm
+}
+func readStorageTuningCounters(t *testing.T, db *sql.DB, arm string) storageTuningCounters {
+	t.Helper()
+	if arm == "" {
+		return storageTuningCounters{}
+	}
+	var c storageTuningCounters
+	var enabled string
+	if err := db.QueryRowContext(t.Context(), "SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='wait/io/file/sql/binlog_cache'").Scan(&enabled); err != nil {
+		t.Fatal(err)
+	}
+	c.CacheFileInstrumented = enabled == "YES"
+	if err := db.QueryRowContext(t.Context(), `SELECT CAST(MAX(CASE WHEN VARIABLE_NAME='Binlog_cache_use' THEN VARIABLE_VALUE END) AS UNSIGNED),CAST(MAX(CASE WHEN VARIABLE_NAME='Binlog_cache_disk_use' THEN VARIABLE_VALUE END) AS UNSIGNED) FROM performance_schema.global_status WHERE VARIABLE_NAME IN ('Binlog_cache_use','Binlog_cache_disk_use')`).Scan(&c.CacheUse, &c.CacheDisk); err != nil {
+		t.Fatal(err)
+	}
+	// COUNT_MISC includes sync and other file operations; report it as misc,
+	// not a native fsync count. Exact sync counts require parent-event trace.
+	if err := db.QueryRowContext(t.Context(), `SELECT COALESCE(SUM(CASE WHEN EVENT_NAME='wait/io/file/sql/binlog' THEN COUNT_MISC END),0),COALESCE(SUM(CASE WHEN EVENT_NAME='wait/io/file/sql/binlog_cache' THEN COUNT_WRITE END),0),COALESCE(SUM(CASE WHEN EVENT_NAME='wait/io/file/sql/binlog_cache' THEN SUM_NUMBER_OF_BYTES_WRITE END),0) FROM performance_schema.file_summary_by_event_name WHERE EVENT_NAME IN ('wait/io/file/sql/binlog','wait/io/file/sql/binlog_cache')`).Scan(&c.BinlogMisc, &c.BinlogCacheFileWrites, &c.BinlogCacheFileBytes); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+func logStorageTuningCounters(t *testing.T, arm string, a, b storageTuningCounters) {
+	t.Helper()
+	if arm == "" {
+		return
+	}
+	if a.CacheFileInstrumented != b.CacheFileInstrumented {
+		t.Fatal("cache instrumentation changed during run")
+	}
+	if b.CacheUse < a.CacheUse || b.CacheDisk < a.CacheDisk || b.BinlogMisc < a.BinlogMisc || b.BinlogCacheFileWrites < a.BinlogCacheFileWrites || b.BinlogCacheFileBytes < a.BinlogCacheFileBytes {
+		t.Fatal("storage counters reset")
+	}
+	t.Logf("MIXED_STORAGE_COUNTERS arm=%s cache_use=%d cache_disk=%d binlog_misc=%d cache_file_instrumented=%t cache_writes=%d cache_bytes=%d", arm, b.CacheUse-a.CacheUse, b.CacheDisk-a.CacheDisk, b.BinlogMisc-a.BinlogMisc, a.CacheFileInstrumented, b.BinlogCacheFileWrites-a.BinlogCacheFileWrites, b.BinlogCacheFileBytes-a.BinlogCacheFileBytes)
+}

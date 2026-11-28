@@ -69,6 +69,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	budgetBefore := healthGroupMetric("yihe_health_group_budget_denied_total")
 	recheckBefore := healthGroupMetric("yihe_health_group_budget_recheck_denied_total")
 	pool := dbtest.Fixture(t)
+	storageArm := checkMixedStorageTuning(t, pool.DB, fixed, burst)
 	compactMode := os.Getenv("MIXED_COMPACT_HISTORY")
 	if compactMode != "" {
 		if !fixed || (compactMode != "text" && compactMode != "binary" && compactMode != "packed" && compactMode != "slab") {
@@ -326,6 +327,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	}
 	psTrace := beginMixedPSFileTrace(t, pool.DB)
 	engineTrace := beginMixedEngineTrace(t, pool.DB)
+	storageBefore := readStorageTuningCounters(t, pool.DB, storageArm)
 	start := time.Now()
 	scheduleStart := start.Add(250 * time.Millisecond)
 	feedbackCtx, stopFeedback := context.WithCancel(t.Context())
@@ -572,6 +574,8 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	stopFeedback()
 	feedbackWG.Wait()
 	elapsed := time.Since(start).Seconds()
+	storageAfter := readStorageTuningCounters(t, pool.DB, storageArm)
+	logStorageTuningCounters(t, storageArm, storageBefore, storageAfter)
 	engineTrace.end(t, pool.DB)
 	endMixedPSFileTrace(t, pool.DB, psTrace)
 	if physical {
