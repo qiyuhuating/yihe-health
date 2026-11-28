@@ -78,7 +78,7 @@ def read_transaction_ranges(boundaries, binlog):
                 raise ValueError("invalid binlog event boundary")
             if kind in (33,34):  # GTID / ANONYMOUS_GTID
                 begin=pos
-            if kind==16:  # XID
+            if kind in (16,40):  # XID or physical TRANSACTION_PAYLOAD (verified inner Xid by SQL exporter)
                 if begin is None:
                     raise ValueError("Xid missing preceding GTID")
                 ranges.append([begin,next_pos])

@@ -9,12 +9,15 @@ import (
 )
 
 type storageTuningCounters struct {
-	CacheFileInstrumented bool
-	CacheUse              uint64
-	CacheDisk             uint64
-	BinlogMisc            uint64
-	BinlogCacheFileWrites uint64
-	BinlogCacheFileBytes  uint64
+	CacheFileInstrumented   bool
+	CompressionTransactions uint64
+	CompressionBytes        uint64
+	UncompressedBytes       uint64
+	CacheUse                uint64
+	CacheDisk               uint64
+	BinlogMisc              uint64
+	BinlogCacheFileWrites   uint64
+	BinlogCacheFileBytes    uint64
 }
 
 func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string {
@@ -55,6 +58,16 @@ func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string
 	if initialize != expectedInit || cache != expectedCache || delay != expectedDelay || threshold != expectedThreshold {
 		t.Fatalf("unexpected settings init=%d cache=%d delay=%d threshold=%d", initialize, cache, delay, threshold)
 	}
+	if mode := os.Getenv("MIXED_BINLOG_COMPRESSION"); mode != "" {
+		var compressed, level uint64
+		if err := db.QueryRowContext(t.Context(), "SELECT @@session.binlog_transaction_compression,@@session.binlog_transaction_compression_level_zstd").Scan(&compressed, &level); err != nil {
+			t.Fatal(err)
+		}
+		if arm != "combined" || os.Getenv("MIXED_STORAGE_PREALLOCATE") != "reserve" || level != 3 || (mode != "on" && mode != "off") || (mode == "on") != (compressed == 1) {
+			t.Fatal("invalid compression comparison")
+		}
+		t.Logf("MIXED_COMPRESSION mode=%s enabled=%d level=%d", mode, compressed, level)
+	}
 	if mode := os.Getenv("MIXED_REDO_WRITER"); mode != "" {
 		var writer, threads, writeAhead uint64
 		var doublewrite string
@@ -80,6 +93,11 @@ func readStorageTuningCounters(t *testing.T, db *sql.DB, arm string) storageTuni
 		t.Fatal(err)
 	}
 	c.CacheFileInstrumented = enabled == "YES"
+	if os.Getenv("MIXED_BINLOG_COMPRESSION") != "" {
+		if err := db.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(TRANSACTION_COUNTER),0),COALESCE(SUM(COMPRESSED_BYTES_COUNTER),0),COALESCE(SUM(UNCOMPRESSED_BYTES_COUNTER),0) FROM performance_schema.binary_log_transaction_compression_stats WHERE LOG_TYPE='BINARY' AND COMPRESSION_TYPE='ZSTD'").Scan(&c.CompressionTransactions, &c.CompressionBytes, &c.UncompressedBytes); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.QueryRowContext(t.Context(), `SELECT CAST(MAX(CASE WHEN VARIABLE_NAME='Binlog_cache_use' THEN VARIABLE_VALUE END) AS UNSIGNED),CAST(MAX(CASE WHEN VARIABLE_NAME='Binlog_cache_disk_use' THEN VARIABLE_VALUE END) AS UNSIGNED) FROM performance_schema.global_status WHERE VARIABLE_NAME IN ('Binlog_cache_use','Binlog_cache_disk_use')`).Scan(&c.CacheUse, &c.CacheDisk); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +118,16 @@ func logStorageTuningCounters(t *testing.T, arm string, a, b storageTuningCounte
 	}
 	if b.CacheUse < a.CacheUse || b.CacheDisk < a.CacheDisk || b.BinlogMisc < a.BinlogMisc || b.BinlogCacheFileWrites < a.BinlogCacheFileWrites || b.BinlogCacheFileBytes < a.BinlogCacheFileBytes {
 		t.Fatal("storage counters reset")
+	}
+	if mode := os.Getenv("MIXED_BINLOG_COMPRESSION"); mode != "" {
+		if b.CompressionTransactions < a.CompressionTransactions || b.CompressionBytes < a.CompressionBytes || b.UncompressedBytes < a.UncompressedBytes {
+			t.Fatal("compression counters reset")
+		}
+		n := b.CompressionTransactions - a.CompressionTransactions
+		if (mode == "on") != (n > 0) {
+			t.Fatal("compression counters do not match requested mode")
+		}
+		t.Logf("MIXED_COMPRESSION_COUNTERS transactions=%d compressed=%d uncompressed=%d", n, b.CompressionBytes-a.CompressionBytes, b.UncompressedBytes-a.UncompressedBytes)
 	}
 	t.Logf("MIXED_STORAGE_COUNTERS arm=%s cache_use=%d cache_disk=%d binlog_misc=%d cache_file_instrumented=%t cache_writes=%d cache_bytes=%d", arm, b.CacheUse-a.CacheUse, b.CacheDisk-a.CacheDisk, b.BinlogMisc-a.BinlogMisc, a.CacheFileInstrumented, b.BinlogCacheFileWrites-a.BinlogCacheFileWrites, b.BinlogCacheFileBytes-a.BinlogCacheFileBytes)
 }

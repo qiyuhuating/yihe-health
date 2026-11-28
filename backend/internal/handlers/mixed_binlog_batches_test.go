@@ -23,6 +23,8 @@ func exportBinlogBoundaries(t *testing.T, db *sql.DB, dir string, before, after 
 	var xids []uint64
 	var ranges [][2]uint64
 	var gtidStart uint64
+	var payloadEnd uint64
+	var compressed uint64
 	last := before.pos
 	for rows.Next() {
 		var file, kind, info string
@@ -33,6 +35,23 @@ func exportBinlogBoundaries(t *testing.T, db *sql.DB, dir string, before, after 
 		if end > after.pos {
 			break
 		}
+		// SHOW BINLOG EVENTS expands a compressed payload into logical
+		// events sharing the physical end offset. Count its inner Xid once.
+		if file == before.file && pos == last && end == last && payloadEnd == last {
+			if kind == "Xid" {
+				if gtidStart == 0 {
+					t.Fatal("compressed Xid without GTID")
+				}
+				xids = append(xids, last)
+				ranges = append(ranges, [2]uint64{gtidStart, last})
+				compressed++
+				gtidStart, payloadEnd = 0, 0
+			}
+			continue
+		}
+		if payloadEnd != 0 {
+			t.Fatal("compressed payload missing inner Xid")
+		}
 		if file != before.file || pos != last || end <= pos {
 			t.Fatal("binlog discontinuity")
 		}
@@ -40,6 +59,11 @@ func exportBinlogBoundaries(t *testing.T, db *sql.DB, dir string, before, after 
 		switch kind {
 		case "Gtid", "Anonymous_Gtid":
 			gtidStart = pos
+		case "Transaction_payload":
+			if gtidStart == 0 {
+				t.Fatal("compressed payload without GTID")
+			}
+			payloadEnd = end
 		case "Xid":
 			if gtidStart == 0 {
 				t.Fatal("missing GTID boundary")
@@ -52,15 +76,15 @@ func exportBinlogBoundaries(t *testing.T, db *sql.DB, dir string, before, after 
 	if err = rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if last != after.pos || len(xids) == 0 {
+	if last != after.pos || len(xids) == 0 || payloadEnd != 0 {
 		t.Fatal("incomplete binlog interval")
 	}
-	raw, err := json.Marshal(map[string]any{"file": before.file, "start": before.pos, "end": after.pos, "xids": xids, "ranges": ranges})
+	raw, err := json.Marshal(map[string]any{"file": before.file, "start": before.pos, "end": after.pos, "xids": xids, "ranges": ranges, "compressed_xids": compressed})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(dir, "binlog-boundaries.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("MIXED_BINLOG_BOUNDARIES xid=%d start=%d end=%d", len(xids), before.pos, after.pos)
+	t.Logf("MIXED_BINLOG_BOUNDARIES xid=%d start=%d end=%d compressed=%d", len(xids), before.pos, after.pos, compressed)
 }
