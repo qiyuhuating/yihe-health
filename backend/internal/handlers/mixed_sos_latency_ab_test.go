@@ -91,6 +91,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 	}
 	autoextend := os.Getenv("MIXED_AUTOEXTEND")
+	if os.Getenv("MIXED_STORAGE_PREALLOCATE") != "" && autoextend == "" {
+		t.Fatal("reserve requires extent configuration")
+	}
 	if autoextend != "" {
 		if !fixed || !burst || compactMode != "" || (autoextend != "default" && autoextend != "large") {
 			t.Fatal("extent comparison requires original fixed burst fixture")
@@ -99,6 +102,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			mustExec(t, pool, "ALTER TABLE health_sample AUTOEXTEND_SIZE=8M")
 			mustExec(t, pool, "ALTER TABLE health_change AUTOEXTEND_SIZE=16M")
 		}
+		prepareMixedStorageReserve(t, pool.DB, storageArm, autoextend, physical)
 		logMixedTablespaceSizes(t, pool.DB, "before", autoextend)
 	}
 	seedDevice(t, pool)
@@ -603,6 +607,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatal("binlog rotated during measured interval")
 		}
 		t.Logf("FIXED_BINLOG bytes=%d", binlogAfter.pos-binlogBefore.pos)
+		if dir := os.Getenv("MIXED_BINLOG_BATCH"); dir != "" {
+			exportBinlogBoundaries(t, pool.DB, dir, binlogBefore, binlogAfter)
+		}
 		if offered != workers*(requests/2*120/100) || offered != len(healthMS)+rejected+dropped || sosOffered != requests || sosOffered != len(sosMS)+sosDropped {
 			t.Fatalf("fixed arrival accounting: health=%d success=%d rejected=%d dropped=%d SOS=%d success=%d dropped=%d", offered, len(healthMS), rejected, dropped, sosOffered, len(sosMS), sosDropped)
 		}

@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"testing"
+	"time"
 )
 
 type storageTuningCounters struct {
@@ -43,6 +45,7 @@ func checkMixedStorageTuning(t *testing.T, db *sql.DB, fixed, burst bool) string
 		expectedInit = 0
 		expectedCache = 131072
 	case "delay":
+		expectedInit = 0
 		expectedCache = 131072
 		expectedDelay = 100
 		expectedThreshold = 4
@@ -88,4 +91,49 @@ func logStorageTuningCounters(t *testing.T, arm string, a, b storageTuningCounte
 		t.Fatal("storage counters reset")
 	}
 	t.Logf("MIXED_STORAGE_COUNTERS arm=%s cache_use=%d cache_disk=%d binlog_misc=%d cache_file_instrumented=%t cache_writes=%d cache_bytes=%d", arm, b.CacheUse-a.CacheUse, b.CacheDisk-a.CacheDisk, b.BinlogMisc-a.BinlogMisc, a.CacheFileInstrumented, b.BinlogCacheFileWrites-a.BinlogCacheFileWrites, b.BinlogCacheFileBytes-a.BinlogCacheFileBytes)
+}
+
+// The fixture is empty and exclusive. This experiment is intentionally not
+// an online maintenance action. Charge the rebuild and deferred writes
+// separately from traffic, and preserve the original extension granularity.
+func prepareMixedStorageReserve(t *testing.T, db *sql.DB, arm, extent string, physical bool) {
+	t.Helper()
+	mode := os.Getenv("MIXED_STORAGE_PREALLOCATE")
+	if mode == "" {
+		return
+	}
+	if arm != "combined" || extent != "large" || (mode != "base" && mode != "reserve") || (!physical && os.Getenv("MIXED_ENGINE_DETAIL") != "1") {
+		t.Fatal("reserve requires original isolated combined fixture")
+	}
+	var count int
+	if err := db.QueryRowContext(t.Context(), "SELECT (SELECT COUNT(*) FROM health_sample)+(SELECT COUNT(*) FROM health_change)").Scan(&count); err != nil || count != 0 {
+		t.Fatal("reserve requires empty fixture", err)
+	}
+	mixedPhysicalDrain(t, db, "before_reserve")
+	before := readMixedDBSnapshot(t, db)
+	started := time.Now()
+	if mode == "reserve" {
+		for _, q := range []string{"ALTER TABLE health_sample FORCE, AUTOEXTEND_SIZE=8M", "ALTER TABLE health_change FORCE, AUTOEXTEND_SIZE=64M", "ALTER TABLE health_change AUTOEXTEND_SIZE=16M"} {
+			if _, err := db.ExecContext(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, spec := range []struct {
+			table string
+			min   uint64
+		}{{"health_sample", 8 << 20}, {"health_change", 64 << 20}} {
+			var size uint64
+			if err := db.QueryRowContext(t.Context(), "SELECT FILE_SIZE FROM information_schema.INNODB_TABLESPACES WHERE NAME=CONCAT(DATABASE(),'/',?)", spec.table).Scan(&size); err != nil || size < spec.min {
+				t.Fatal("reserve insufficient", spec.table, size, err)
+			}
+		}
+	}
+	ddlMS := float64(time.Since(started)) / float64(time.Millisecond)
+	mixedPhysicalDrain(t, db, "after_reserve")
+	after := readMixedDBSnapshot(t, db)
+	raw, err := json.Marshal(map[string]any{"mode": mode, "ddl_ms": ddlMS, "maintenance_ms": float64(time.Since(started)) / float64(time.Millisecond), "complete": after.delta(before)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("MIXED_RESERVE %s", raw)
 }
