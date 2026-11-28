@@ -74,6 +74,7 @@ def stats(durations):
 def analyze(records):
     groups = defaultdict(list)
     commits = []
+    statements = defaultdict(list)
     sizes = defaultdict(int)
     thread_groups = defaultdict(list)
     for r in records:
@@ -82,6 +83,8 @@ def analyze(records):
             raise ValueError("invalid timer range")
         if r["kind"] == "commit":
             commits.append((a, b, r["thread"]))
+        elif r["kind"] in ("current_upsert", "history_insert"):
+            statements[r["kind"]].append((a,b,r["thread"]))
         elif r["kind"] == "file":
             k = FILES[r["event"]] + "." + r["operation"].lower()
             if r["operation"].lower() not in ("sync", "write"):
@@ -127,6 +130,30 @@ def analyze(records):
         result["log_sync_by_page_active_at_start"][k] = {
             "active": stats([b-a for a,b in v if page.active(a)]),
             "inactive": stats([b-a for a,b in v if not page.active(a)]),
+        }
+    # Overlap on normalized native timer intervals, not causal attribution.
+    stage_intervals = {**statements, "commit": commits}
+    stage_coverage = {k: Coverage((a,b) for a,b,_ in v) for k,v in stage_intervals.items()}
+    result["statement_stages"] = {}
+    for stage, spans in stage_intervals.items():
+        durations = sorted(b-a for a,b,_ in spans)
+        cutoff = durations[(len(durations)*99+99)//100-1]
+        slow = [(a,b,th) for a,b,th in spans if b-a >= cutoff]
+        mean = lambda fn: sum(fn(a,b,th) for a,b,th in slow)/len(slow)/1e9
+        result["statement_stages"][stage] = {
+            **stats(durations), "tail_count": len(slow),
+            "tail_mean_ms": mean(lambda a,b,th:b-a),
+            "tail_log_sync_union_ms": mean(lambda a,b,th:logs.overlap(a,b)),
+            "tail_page_io_union_ms": mean(lambda a,b,th:page.overlap(a,b)),
+            "tail_file_overlap_ms": {k: mean(lambda a,b,th,c=c:c.overlap(a,b)) for k,c in coverage.items()},
+            "tail_same_thread_file_overlap_ms": {
+                k: mean(lambda a,b,th,k=k:thread_coverage[k,th].overlap(a,b) if (k,th) in thread_coverage else 0)
+                for k in coverage
+            },
+            "tail_other_stage_overlap_ms": {
+                k: mean(lambda a,b,th,c=c:c.overlap(a,b))
+                for k,c in stage_coverage.items() if k != stage
+            },
         }
     return result
 

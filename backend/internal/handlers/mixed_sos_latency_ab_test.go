@@ -55,9 +55,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
 	physical := mixedPhysicalEnabled(t, fixed)
+	existingUpdate := os.Getenv("MIXED_EXISTING_UPDATE") == "1"
+	if existingUpdate && (!fixed || !physical) {
+		t.Fatal("existing update experiment requires fixed physical accounting")
+	}
 	burst := os.Getenv("MIXED_GROUP_BURSTS") == "1"
-	if burst && (!physical || !fixed) {
-		t.Fatal("group burst requires fixed physical workload")
+	if burst && (!fixed || (!physical && os.Getenv("MIXED_PS_FILE_MODE") != "1")) {
+		t.Fatal("group burst requires fixed physical or isolated native trace workload")
 	}
 	var duplicateSamples, nonceCounter atomic.Int64
 	groupBefore := healthGroupMetric("yihe_health_group_commits_total")
@@ -98,6 +102,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		h.healthWrites.limit = n
 		h.healthWrites.urgentLimit = min(n, healthWriteUrgentConcurrency)
+	}
+	if raw := os.Getenv("MIXED_TX_LIMIT"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > healthWriteConcurrency || !fixed || !physical {
+			t.Fatal("invalid MIXED_TX_LIMIT")
+		}
+		h.healthWrites.transactionLimit = n
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
 	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
@@ -153,6 +164,12 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 				ctx = health.WithExperimentalPageLocality(ctx)
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+	if existingUpdate {
+		next := app
+		app = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(health.WithExperimentalExistingUpdate(r.Context())))
 		})
 	}
 	var phaseMu sync.Mutex
@@ -626,6 +643,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatalf("invalid history encoding counts: %d/%d", binaryCount, count)
 		}
 		t.Logf("MIXED_COMPACT_HISTORY arm=%s bytes=%d rows=%d binary=%d", compactMode, size, count, binaryCount)
+	}
+	if existingUpdate && len(phases["health.health_current_update"]) == 0 {
+		t.Fatal("existing update experiment did not execute")
 	}
 	if len(phases) > 0 {
 		stageStats := make(map[string]any, len(phases))

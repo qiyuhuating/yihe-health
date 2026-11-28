@@ -183,6 +183,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	if err != nil {
 		return 0, 0, err
 	}
+	existingOnly := existingUpdateEnabled(ctx) && len(previous) == len(ids)-1
 	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
 	trace.End("health_selection", started)
@@ -227,12 +228,25 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 			ref := sampleHistoryReference
 			stored = ProjectionPayload{Cipher: &ref}
 		}
-		args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, stored.jsonArgument(), stored.Cipher,
-			s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		if existingOnly {
+			var payload any
+			if stored.JSON != nil {
+				payload = string(stored.JSON)
+			}
+			args = append(args, item.id, s.Version, item.revision, payload, stored.Cipher, s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		} else {
+			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, stored.jsonArgument(), stored.Cipher,
+				s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		}
 	}
 	started = trace.Start()
-	_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
-	trace.End("health_current_upsert", started)
+	if existingOnly {
+		err = executeExistingUpdate(ctx, tx, args, len(selection.final))
+		trace.End("health_current_update", started)
+	} else {
+		_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+		trace.End("health_current_upsert", started)
+	}
 	if err != nil {
 		return 0, 0, err
 	}

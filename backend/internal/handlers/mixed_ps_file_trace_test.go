@@ -124,6 +124,9 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 		}
 	}
 	capture("commit", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/commit' AND TIMER_START<? AND TIMER_END>?`)
+	// Export only statement labels, never SQL text or sample payload.
+	capture("current_upsert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_sample(%' AND TIMER_START<? AND TIMER_END>?`)
+	capture("history_insert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_change(%' AND TIMER_START<? AND TIMER_END>?`)
 	capture("file", `SELECT THREAD_ID,EVENT_NAME,OPERATION,TIMER_START,TIMER_END,COALESCE(NUMBER_OF_BYTES,0) FROM performance_schema.events_waits_history_long WHERE EVENT_NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog') AND OPERATION IN ('sync','write') AND TIMER_START<? AND TIMER_END>?`)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)

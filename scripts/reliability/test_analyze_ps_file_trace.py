@@ -12,12 +12,18 @@ class NativeTraceTest(unittest.TestCase):
             return dict(kind=kind,event=event,operation=op,start_ps=a*10**9,end_ps=b*10**9,thread=thread)
         result=mod.analyze([
             event('commit','statement/sql/commit','',10,20),
+            event('current_upsert','statement/sql/insert','',9,15,3),
+            event('history_insert','statement/sql/insert','',14,17,4),
             event('file','wait/io/file/innodb/innodb_log_file','sync',11,15,2),
             event('file','wait/io/file/sql/binlog','sync',14,19),
             event('file','wait/io/file/innodb/innodb_dblwr_file','write',12,16,3),
             event('file','wait/io/file/innodb/innodb_data_file','sync',18,21,3),
         ])
         self.assertEqual(result['commit']['p99_ms'],10)
+        stage=result['statement_stages']['current_upsert']
+        self.assertEqual(stage['p99_ms'],6)
+        self.assertEqual(stage['tail_other_stage_overlap_ms']['commit'],5)
+        self.assertEqual(stage['tail_same_thread_file_overlap_ms']['doublewrite.write'],3)
         self.assertEqual(result['tail_log_union_ms'],8)
         self.assertEqual(result['tail_page_union_ms'],6)
         self.assertEqual(result['tail_page_log_concurrent_ms'],5)
