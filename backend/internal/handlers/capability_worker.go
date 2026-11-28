@@ -27,16 +27,8 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 	// inserts are observed on the next two-second tick; every actual
 	// transition still uses the original binding and expiry predicates.
 	if commandsActive {
-		// Binding changes invalidate pending commands; expiration never means success.
-		for _, query := range [...]string{
-			`UPDATE device_command SET status='cancelled' WHERE status IN ('pending','sent') AND NOT EXISTS
-	 (SELECT 1 FROM device d WHERE d.device_id=device_command.device_id AND d.old_id=device_command.old_id AND d.health_epoch=device_command.epoch AND d.status<>0)`,
-			`UPDATE device_command SET status='timeout' WHERE status IN ('pending','sent') AND (expires_at<=CURRENT_TIMESTAMP(6) OR (status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND attempts>=max_attempts))`,
-			`UPDATE device_command SET status='pending',delivery_token=NULL WHERE status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND expires_at>CURRENT_TIMESTAMP(6) AND attempts<max_attempts`,
-		} {
-			if _, err := h.DB.ExecContext(ctx, query); err != nil {
-				return err
-			}
+		if err := h.maintainDeviceCommands(ctx); err != nil {
+			return err
 		}
 	}
 	ids, err := db.QueryList(ctx, h.DB, db.ScanValue[string], "SELECT cache_key FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
@@ -49,6 +41,30 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Single-table UPDATE: MySQL evaluates assignments left to right. Clear the
+// token against the original sent state, then change status. All predicates
+// are evaluated by the database, not against an unlocked Go-side snapshot.
+// Cancellation wins over expiry, expiry over retry, with one statement clock.
+const commandBindingValid = `EXISTS(SELECT 1 FROM device d
+ WHERE d.device_id=device_command.device_id AND d.old_id=device_command.old_id
+ AND d.health_epoch=device_command.epoch AND d.status<>0)`
+const commandExpired = `(expires_at<=CURRENT_TIMESTAMP(6) OR
+ (status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND attempts>=max_attempts))`
+const commandRetryDue = `(status='sent' AND retry_at<=CURRENT_TIMESTAMP(6)
+ AND expires_at>CURRENT_TIMESTAMP(6) AND attempts<max_attempts)`
+
+const maintainDeviceCommandsSQL = `UPDATE device_command SET
+ delivery_token=CASE WHEN ` + commandRetryDue + ` AND ` + commandBindingValid + ` THEN NULL ELSE delivery_token END,
+ status=CASE WHEN NOT ` + commandBindingValid + ` THEN 'cancelled'
+ WHEN ` + commandExpired + ` THEN 'timeout' ELSE 'pending' END
+ WHERE status IN ('pending','sent') AND
+ (NOT ` + commandBindingValid + ` OR ` + commandExpired + ` OR ` + commandRetryDue + `)`
+
+func (h *Handler) maintainDeviceCommands(ctx context.Context) error {
+	_, err := h.DB.ExecContext(ctx, maintainDeviceCommandsSQL)
+	return err
 }
 
 func (h *Handler) RunCapabilities(ctx context.Context) {

@@ -117,6 +117,20 @@ func (w *Worker) finish(ctx context.Context, id, token string, accepted bool) er
 	return err
 }
 
+// A negative nonlocking probe avoids repeatedly opening claim transactions
+// when the outbox is idle. A positive result is only a hint: claim still
+// uses the original locked query and persisted lease token.
+func (w *Worker) tickReady(ctx context.Context, idle bool) (bool, error) {
+	if idle {
+		var ready bool
+		if err := w.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM security_alert_outbox
+ WHERE status IN ('pending','sending') AND available_at<=UTC_TIMESTAMP(6))`).Scan(&ready); err != nil || !ready {
+			return false, err
+		}
+	}
+	return w.Tick(ctx)
+}
+
 func Run(ctx context.Context, store *db.Database, url, token string) {
 	if url == "" || token == "" {
 		slog.Warn("security alert gateway not configured; recovery alerts remain queued")
@@ -125,9 +139,11 @@ func Run(ctx context.Context, store *db.Database, url, token string) {
 	w := Worker{DB: store, URL: url, Token: token, Client: &http.Client{Timeout: 5 * time.Second}}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	idle := false
 	for {
 		cycle, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := w.Tick(cycle)
+		processed, err := w.tickReady(cycle, idle)
+		idle = err == nil && !processed
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("security alert delivery failed; retained for retry")
