@@ -20,7 +20,7 @@
         </el-form-item>
       </el-form>
 
-      <div v-if="newBindCode" class="new-code">
+      <div v-if="newBindCode" class="new-code" role="status" aria-live="polite">
         <div>生成成功，请在手表上输入：</div>
         <div class="code-text">{{ newBindCode.code }}
           <el-button size="small" plain type="primary" @click="emit('copy', newBindCode.code)">复制</el-button>

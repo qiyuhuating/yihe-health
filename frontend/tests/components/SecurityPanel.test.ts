@@ -3,11 +3,12 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import SecurityPanel from '@/components/SecurityPanel.vue'
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/api/client', () => ({ api: { post }, accepted: (data: { returnCode: string }) => { if (data.returnCode !== '1111') throw new Error('rejected') } }))
+const RouterLink = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 describe('two-factor setup', () => {
   beforeEach(() => { post.mockReset() })
   it('shows a pending secret, then displays recovery codes only after confirmation', async () => {
     post.mockResolvedValueOnce({ data: { returnCode: '1111', secret: 'MANUALTESTSEED' } }).mockResolvedValueOnce({ data: { returnCode: '1111', recoveryCodes: ['one-use-code'], reloginRequired: true } })
-    const view = mount(SecurityPanel)
+    const view = mount(SecurityPanel, { global: { stubs: { RouterLink } } })
     await view.get('#security-password').setValue('strong-password')
     await view.findAll('button')[0]!.trigger('click'); await flushPromises()
     expect((view.get('#security-secret').element as HTMLInputElement).value).toBe('MANUALTESTSEED')
@@ -22,7 +23,7 @@ describe('two-factor setup', () => {
   })
   it('does not claim setup succeeded after a server failure', async () => {
     post.mockRejectedValue({ response: { data: { returnCode: '0000', code: 'INVALID_REQUEST', message: '安全密钥不可用' } } })
-    const view = mount(SecurityPanel)
+    const view = mount(SecurityPanel, { global: { stubs: { RouterLink } } })
     await view.get('#security-password').setValue('strong-password')
     await view.findAll('button')[0]!.trigger('click'); await flushPromises()
     expect(view.get('[role=alert]').text()).toBe('安全密钥不可用')

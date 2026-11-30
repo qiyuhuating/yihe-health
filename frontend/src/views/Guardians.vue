@@ -25,9 +25,10 @@
       </form>
     </div>
     
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="监护人添加"
       v-model="createDialogVisible"
+      width="92%" class="admin-record-dialog"
       @close="resetCreateForm">
       <el-form label-width="80px" :model="createForm" :rules="rules"  ref="createGuardianFormRef">
         <el-form-item label="姓名" prop="customerName">
@@ -56,9 +57,10 @@
     </span></template>
     </el-dialog>
 
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="监护人编辑"
-      v-model="editDialogVisible">
+      v-model="editDialogVisible"
+      width="92%" class="admin-record-dialog">
       <el-form ref="editGuardianFormRef" label-width="80px" :rules="rules" :model="editForm">
         <el-form-item label="姓名" prop="customerName">
         <el-input v-model="editForm.customerName"></el-input>

@@ -106,7 +106,7 @@ function beforeUpload(file: File) {
     ElMessage.error('每张图片不能超过500KB')
     return false
   }
-  if (attachments.value.filter(item => item.name === file.name).length > 1) {
+  if (attachments.value.some(item => item.name === file.name && item.raw !== file)) {
     ElMessage.error('已有同名图片，请更换文件名后上传')
     return false
   }

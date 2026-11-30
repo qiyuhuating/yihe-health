@@ -25,7 +25,7 @@
         <label for="security-recovery">一次性恢复码（请现在保存）</label>
         <textarea id="security-recovery" :value="recoveryCodes.join('\n')" rows="8" readonly autocomplete="off" />
       </template>
-      <a href="/#/sign-in">保存后重新登录</a>
+      <router-link to="/sign-in">保存后重新登录</router-link>
     </template>
   </section>
 </template>
@@ -130,5 +130,12 @@ onBeforeUnmount(() => { password.value = ''; otp.value = ''; secret.value = ''; 
   min-height: var(--care-target-min);
   color: var(--care-primary);
   text-underline-offset: 3px;
+}
+.security-panel input:focus-visible,
+.security-panel textarea:focus-visible,
+.security-panel button:focus-visible,
+.security-panel a:focus-visible {
+  outline: var(--care-focus-width, 3px) solid var(--care-focus-color, #235442);
+  outline-offset: var(--care-focus-offset, 3px);
 }
 </style>
