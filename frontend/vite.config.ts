@@ -42,8 +42,26 @@ function manualChunks(id: string): string | undefined {
   const normalized = id.replaceAll('\\', '/')
   if (!normalized.includes('/node_modules/')) return
   if (normalized.includes('/node_modules/zrender/')) return 'zrender'
+  if (
+    normalized.includes('/node_modules/echarts/lib/component/tooltip/') ||
+    normalized.includes('/node_modules/echarts/lib/component/title/') ||
+    normalized.includes('/node_modules/echarts/lib/component/aria/') ||
+    normalized.includes('/node_modules/echarts/lib/renderer/')
+  ) {
+    return 'echarts-ui'
+  }
   if (normalized.includes('/node_modules/echarts/')) return 'echarts'
   if (normalized.includes('/node_modules/leaflet/')) return 'leaflet'
+  if (normalized.includes('/node_modules/@element-plus/icons-vue/')) return 'element-icons'
+  if (
+    normalized.includes('/node_modules/dayjs/') ||
+    normalized.includes('/node_modules/element-plus/es/components/table/') ||
+    normalized.includes('/node_modules/element-plus/es/components/date-picker/') ||
+    normalized.includes('/node_modules/element-plus/es/components/date-picker-panel/') ||
+    normalized.includes('/node_modules/element-plus/es/components/time-picker/')
+  ) {
+    return 'element-data'
+  }
   if (normalized.includes('/node_modules/element-plus/') || normalized.includes('/node_modules/@element-plus/')) {
     return 'element-plus'
   }
