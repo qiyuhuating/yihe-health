@@ -66,7 +66,7 @@ function stateClass(row: TRecord, field: RecordField): string {
 <style scoped>
 @media (max-width: 900px) {
   .admin-record-list { display: grid; gap: 20px; }
-  .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; }
+  .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; content-visibility: auto; contain-intrinsic-size: auto 220px; }
   .admin-record:first-child { padding-top: 4px; border-top: 0; }
   .admin-record header { margin-bottom: 20px; }
   .admin-record h2 { margin: 0; color: var(--care-brand-dark); font-size: 20px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }

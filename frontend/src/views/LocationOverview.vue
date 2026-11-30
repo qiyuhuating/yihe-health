@@ -83,17 +83,18 @@
 
 <script setup lang="ts">
 import { Check, Search, WarningFilled } from '@element-plus/icons-vue'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
 import { api, accepted, type Envelope } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import store from '@/store'
-import PositionMap from '@/components/PositionMap.vue'
 import RecordCards from '@/components/RecordCards.vue'
 import { describePositionContext } from '../utils/positionContext'
 import { positionAlertMessage, type PositionAlarm } from './positionAlertMessage'
+
+const PositionMap = defineAsyncComponent(() => import('@/components/PositionMap.vue'))
 
 interface PositionRow extends PositionAlarm {
   oldId: number | string

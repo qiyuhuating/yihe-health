@@ -90,13 +90,14 @@
 
 <script setup lang="ts">
 import { Delete, Edit, Search } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { writeRecord, deleteRecord } from '@/composables/recordActions'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
 import { checkThreshold } from './watch.validation'
 import RecordCards from '@/components/RecordCards.vue'
-import ThresholdForm from '@/components/records/ThresholdForm.vue'
+
+const ThresholdForm = defineAsyncComponent(() => import('@/components/records/ThresholdForm.vue'))
 
 interface MonitorRow extends Record<string, unknown> {
   deviceId: number | string

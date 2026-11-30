@@ -108,7 +108,7 @@
 </template>
 <script setup lang="ts">
 import { Delete, Edit, Search } from '@element-plus/icons-vue'
-import { reactive, ref } from 'vue'
+import { defineAsyncComponent, reactive, ref } from 'vue'
 import { ElMessage, type FormItemRule } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
@@ -118,7 +118,8 @@ import { api as requestClient } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { downloadCsv } from '../utils/csv'
 import RecordCards from '@/components/RecordCards.vue'
-import ResidentForm from '@/components/records/ResidentForm.vue'
+
+const ResidentForm = defineAsyncComponent(() => import('@/components/records/ResidentForm.vue'))
 
 interface ResidentRecord extends Record<string, unknown> {
   oldId: string | number

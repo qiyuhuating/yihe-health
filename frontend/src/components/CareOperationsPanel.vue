@@ -37,7 +37,7 @@
       </div>
       <el-button link :aria-expanded="showAudit" @click="showAudit = !showAudit; ifAudit()">查看敏感数据访问审计</el-button>
       <ol v-if="showAudit" class="care-access-list">
-        <li v-for="(entry,index) in accesses" :key="index">
+        <li v-for="entry in accesses" :key="`${entry.at}:${entry.actorId}:${entry.resource}`">
           {{ entry.actorId }} · {{ entry.resource }} · {{ new Date(entry.at).toLocaleString('zh-CN') }}
         </li>
       </ol>
@@ -50,7 +50,7 @@
     </header>
     <p v-if="error" role="alert" class="care-error">{{ error }}</p>
     <ol class="care-access-list">
-      <li v-for="(entry,index) in accesses" :key="index">
+      <li v-for="entry in accesses" :key="`${entry.at}:${entry.actorId}:${entry.resource}`">
         {{ entry.actorId }} · {{ entry.resource }} · {{ new Date(entry.at).toLocaleString('zh-CN') }}
       </li>
     </ol>
@@ -195,9 +195,12 @@ async function ifAudit() {
 }
 
 onMounted(() => {
-  if (isSupervisor.value) void refresh()
-  else if (canAudit.value) void ifAudit()
-  stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  if (isSupervisor.value) {
+    void refresh()
+    stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  } else if (canAudit.value) {
+    void ifAudit()
+  }
 })
 onBeforeUnmount(() => {
   disposed = true

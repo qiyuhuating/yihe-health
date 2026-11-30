@@ -89,7 +89,7 @@
         :total="total" />
     </div>
 
-    <HealthAlertDialog :dialog="alertDialog" @resolve="resolveAlert" />
+    <HealthAlertDialog v-if="alertDialog.visible" :dialog="alertDialog" @resolve="resolveAlert" />
 
     <el-dialog title="健康记录详情" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts">
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert>
@@ -102,7 +102,7 @@
 
 <script setup lang="ts">
 import { Check, Search, WarningFilled } from '@element-plus/icons-vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
@@ -111,8 +111,9 @@ import { createLatestRead } from '@/composables/latestRead'
 import { api, accepted, type Envelope } from '../api/client'
 import { apiErrorMessage, transportOutcome, UNCONFIRMED_MESSAGE } from '../api/httpContract'
 import RecordCards from '@/components/RecordCards.vue'
-import HealthAlertDialog from '@/components/records/HealthAlertDialog.vue'
 import type { VitalAlertDetail, VitalAlertState } from '@/domain/vitals'
+
+const HealthAlertDialog = defineAsyncComponent(() => import('@/components/records/HealthAlertDialog.vue'))
 
 interface VitalRow {
   oldId: number | string

@@ -34,7 +34,7 @@
       <p v-if="history.loading" role="status">正在读取记录…</p>
       <p v-if="history.error" role="alert" class="care-error">{{ history.error }}</p>
       <ol v-if="!history.loading && !history.error" class="care-history">
-        <li v-for="(event, index) in history.events" :key="index">
+        <li v-for="event in history.events" :key="`${event.createdAt}:${event.actor}:${event.action}`">
           <strong>{{ event.action }}</strong> · {{ localTime(event.createdAt) }}
           <small>操作者：{{ event.actor }}</small>
           <p>{{ event.note || '无补充说明' }}</p>
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
 .care-inbox-tools .el-select { width: 160px; }
 .care-inbox :deep(.el-pagination) { margin-top: 18px; max-width: 100%; overflow-x: auto; }
 .care-task-list { display: grid; gap: 12px; }
-.care-task { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; background: var(--care-surface-subtle); border: 1px solid var(--care-border); border-radius: 12px; transition: border-color var(--care-motion-fast) var(--care-ease), background-color var(--care-motion-fast) var(--care-ease); }
+.care-task { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; background: var(--care-surface-subtle); border: 1px solid var(--care-border); border-radius: 12px; content-visibility: auto; contain-intrinsic-size: auto 110px; transition: border-color var(--care-motion-fast) var(--care-ease), background-color var(--care-motion-fast) var(--care-ease); }
 .care-task:focus-within { border-color: var(--care-neutral-border); }
 .care-task.overdue, .care-task.urgent { background: var(--care-danger-bg); }
 .care-priority { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }

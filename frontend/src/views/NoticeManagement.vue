@@ -52,6 +52,7 @@
 .announcement-actions > .el-button { min-height: var(--care-control-height); }
 .announcement-list-panel .el-table { width: 100% !important; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding-top: 18px; }
+.managed-notice { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .upload-panel { padding-bottom: 18px; }
 .upload-footer { display: flex; justify-content: flex-end; margin-top: 18px; }
 @media (max-width: 760px) { .announcement-list-panel, .upload-panel { padding: 18px 14px; } .announcement-toolbar { align-items: stretch; flex-direction: column; } .announcement-actions { width: 100%; } .pagination-wrap { justify-content: flex-start; overflow-x: auto; } }

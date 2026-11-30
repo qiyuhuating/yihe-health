@@ -94,14 +94,15 @@
 
 <script setup lang="ts">
 import { Delete, Edit, Search } from '@element-plus/icons-vue'
-import { reactive, ref } from 'vue'
+import { defineAsyncComponent, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { writeRecord, deleteRecord } from '@/composables/recordActions'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
 import { downloadCsv } from '../utils/csv'
 import RecordCards from '@/components/RecordCards.vue'
-import FamilyForm from '@/components/records/FamilyForm.vue'
+
+const FamilyForm = defineAsyncComponent(() => import('@/components/records/FamilyForm.vue'))
 
 interface FamilyRow extends Record<string, unknown> {
   familyId?: number | string
