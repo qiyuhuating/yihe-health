@@ -34,7 +34,7 @@
       <p v-if="history.loading" role="status">正在读取记录…</p>
       <p v-if="history.error" role="alert" class="care-error">{{ history.error }}</p>
       <ol v-if="!history.loading && !history.error" class="care-history">
-        <li v-for="event in history.events" :key="`${event.createdAt}:${event.actor}:${event.action}`">
+        <li v-for="event in visibleHistoryEvents" :key="`${event.createdAt}:${event.actor}:${event.action}`">
           <strong>{{ event.action }}</strong> · {{ localTime(event.createdAt) }}
           <small>操作者：{{ event.actor }}</small>
           <p>{{ event.note || '无补充说明' }}</p>
@@ -63,6 +63,7 @@ import { api as requestClient, type Envelope } from '../api/client'
 import { apiErrorMessage, readErrorMessage, transportOutcome } from '../api/httpContract'
 import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createLatestRead } from '../composables/latestRead'
+import { useIncrementalList } from '../composables/useIncrementalList'
 import { startVisiblePolling } from '../composables/visiblePolling'
 import CareOperationsPanel from './CareOperationsPanel.vue'
 import store from '../store'
@@ -86,6 +87,7 @@ const total = ref(0)
 const pageSize = 20
 const dialog = ref<{ visible: boolean; id: string | number | null; action: string; state: string; note: string; error: string; reconciled: boolean }>({visible:false,id:null,action:'',state:'',note:'',error:'',reconciled:false})
 const history = ref<HistoryState>({visible:false,loading:false,error:'',events:[],id:null,page:1,total:0})
+const { visibleItems: visibleHistoryEvents } = useIncrementalList(computed(() => history.value.events), { initialCount: 20, batchSize: 20 })
 const canAct = (action: string) => !error.value && (duty.value === 'supervisor' || (duty.value === 'caregiver' && ['acknowledge','start','resolve'].includes(action)))
 const canContinue = (task: CareTask) =>
   duty.value === 'supervisor' || String(task.acknowledgedBy ?? '') === String(actorId.value)

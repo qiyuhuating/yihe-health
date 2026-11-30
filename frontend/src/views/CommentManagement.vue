@@ -90,12 +90,12 @@ const replyForm = ref<ModeratedComment>({ saidId: '', said: '', back: '' })
 function saveReply() {
   return writeRecord('api/v1/notice-comments/reply', replyForm.value, '回复已保存', async () => {
     replyDialogVisible.value = false
-    await loadComments(true)
+    await loadComments(true, true)
   })
 }
 function deleteComment(saidId: number | string) {
   return deleteRecord('api/v1/notice-comments/delete', { saidId },
-    '确认删除该评论？', () => loadComments(true))
+    '确认删除该评论？', () => loadComments(true, true))
 }
 function openCommentReply(_index: number, row: ModeratedComment) {
   replyForm.value = { ...row }

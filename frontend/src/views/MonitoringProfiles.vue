@@ -142,7 +142,7 @@ function saveProfile(editing: boolean) {
     void writeRecord(path, body, '监测档案已保存', async () => {
       if (editing) editDialogVisible.value = false
       else createDialogVisible.value = false
-      await loadMonitoringProfiles(true)
+      await loadMonitoringProfiles(true, true)
     })
   })
 }
@@ -150,7 +150,7 @@ function createProfile() { saveProfile(false) }
 function updateProfile() { saveProfile(true) }
 function deleteProfile(deviceId: number | string) {
   return deleteRecord('api/v1/monitoring-profiles/delete', { deviceId },
-    '确认删除该监测档案？', () => loadMonitoringProfiles(true))
+    '确认删除该监测档案？', () => loadMonitoringProfiles(true, true))
 }
 function openProfileEdit(_index: number, row: MonitorRow) {
   editForm.value = {

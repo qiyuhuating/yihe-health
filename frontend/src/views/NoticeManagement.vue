@@ -150,7 +150,7 @@ async function handleDelete(_index: number, row: NoticeRecord) {
     const { data } = await api.post<Envelope>('api/v1/notices/delete', { textId: row.textId })
     accepted(data)
     ElMessage.success('公告已删除')
-    await loadNotices(true)
+    await loadNotices(true, true)
   } catch (error) {
     ElMessage.error(apiErrorMessage(error, '公告暂时无法删除，请重试'))
   } finally { deletingId.value = null }

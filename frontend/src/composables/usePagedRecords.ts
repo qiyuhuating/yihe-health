@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { api } from '../api/client'
 import { readErrorMessage } from '../api/httpContract'
 import { createLatestRead } from './latestRead'
+import { invalidateReadCache } from './readCache'
 
 export interface PagedOptions<TQuery extends Record<string, unknown>> {
   path: string
@@ -52,10 +53,22 @@ export function usePagedRecords<TRecord, TQuery extends Record<string, unknown> 
       loadError.value = readErrorMessage(error, options.failure ?? '请求未完成，请重试')
     },
     loading => { isLoading.value = loading },
-    { key: query => JSON.stringify(query) }
+    {
+      key: query => JSON.stringify(query),
+      swr: {
+        key: query => `${options.path}:${JSON.stringify(query)}`,
+        ttlMs: 30_000,
+        onCacheHit: () => { loadError.value = '' }
+      }
+    }
   )
 
-  function load(keepPage = false): Promise<void> {
+  function invalidate(): void {
+    invalidateReadCache(`${options.path}:`)
+  }
+
+  function load(keepPage = false, force = false): Promise<void> {
+    if (force) invalidate()
     if (keepPage !== true) currentPage.value = 1
     const query = pageQuery()
     const key = JSON.stringify(query)
@@ -80,5 +93,5 @@ export function usePagedRecords<TRecord, TQuery extends Record<string, unknown> 
   onMounted(() => { void load(true) })
   onBeforeUnmount(reader.dispose)
 
-  return { records, isLoading, loadError, total, pageSize, currentPage, load, handleSizeChange, changePage }
+  return { records, isLoading, loadError, total, pageSize, currentPage, load, invalidate, handleSizeChange, changePage }
 }

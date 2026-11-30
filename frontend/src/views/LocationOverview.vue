@@ -120,7 +120,7 @@ const {
 const selectedLocation = ref<PositionRow | null>(null)
 const num = computed(() => positionList.value.filter(row => row.status === 1 || row.status === '1').length)
 
-watch(() => store.state.alertRevision, () => { void loadLocationRecords(true) })
+watch(() => store.state.alertRevision, () => { void loadLocationRecords(true, true) })
 watch(positionList, rows => {
   const id = store.state.selectedResidentId
   const selected = id == null ? null : rows.find(row => String(row.oldId) === id)

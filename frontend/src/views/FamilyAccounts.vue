@@ -149,7 +149,7 @@ function addFamily() {
     '家属已添加，请生成该老人的邀请码，由家属注册并设置登录密码。',
     async () => {
       createDialogVisible.value = false
-      await loadFamilyAccounts(true)
+      await loadFamilyAccounts(true, true)
     },
     '添加家属失败，请检查服务连接后重试。'
   )
@@ -161,13 +161,13 @@ function editFamily() {
   const body = { familyId, familyName, familyRelation, familySex, familyPhone, familyAddress }
   return writeRecord('api/v1/family/updateFamily', body, '家属信息已保存', async () => {
     editDialogVisible.value = false
-    await loadFamilyAccounts(true)
+    await loadFamilyAccounts(true, true)
   })
 }
 function deleteFamily(familyId: number | string | undefined) {
   if (familyId === undefined) return
   return deleteRecord('api/v1/family/deleteFamily', { familyId },
-    '确认删除该家属账号？', () => loadFamilyAccounts(true))
+    '确认删除该家属账号？', () => loadFamilyAccounts(true, true))
 }
 function openFamilyEdit(_index: number, row: FamilyRow) {
   familyEditForm.value = { ...row }

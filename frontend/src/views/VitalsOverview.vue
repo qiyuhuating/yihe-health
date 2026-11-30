@@ -218,7 +218,7 @@ async function resolveAlert(kind: string) {
     accepted(data)
     ElMessage({ type: 'success', message: '已处理，红点已消除' })
     alertDialog.value.visible = false
-    await Promise.all([loadVitals(true), getCount()])
+    await Promise.all([loadVitals(true, true), getCount()])
   } catch (error) {
     ElMessage({ type: 'error', message: apiErrorMessage(error, '处理失败') })
   } finally { alertDialog.value.resolving = false }
@@ -244,7 +244,7 @@ async function resolveRow(row: VitalRow) {
     } else {
       ElMessage({ type: 'success', message: '已处理，红点已消除' })
     }
-    await Promise.all([loadVitals(true), getCount()])
+    await Promise.all([loadVitals(true, true), getCount()])
   } finally { resolvingRow.value = false }
 }
 function togglePendingAlerts() {

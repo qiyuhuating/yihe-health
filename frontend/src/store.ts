@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { clearReadCache, invalidateReadCache } from './composables/readCache'
 
 export interface Tab { route: string; name: string }
 interface WorkspaceState {
@@ -58,7 +59,10 @@ persistWorkspace()
 const alertsChannel = typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function'
   ? new window.BroadcastChannel('yihe-alerts-v1') : null
 if (alertsChannel) alertsChannel.onmessage = event => {
-  if (event.data && typeof event.data === 'object' && (event.data as { type?: unknown }).type === 'alerts-changed') state.alertRevision++
+  if (event.data && typeof event.data === 'object' && (event.data as { type?: unknown }).type === 'alerts-changed') {
+    invalidateReadCache()
+    state.alertRevision++
+  }
 }
 
 const store = {
@@ -81,6 +85,7 @@ const store = {
     state.openTab = []
     state.activeIndex = home
     state.selectedResidentId = null
+    clearReadCache()
     try { sessionStorage.removeItem(storageKey) } catch { /* Storage may be unavailable. */ }
   },
   activate(route: string) {
@@ -92,6 +97,7 @@ const store = {
     persistWorkspace()
   },
   notifyAlertsChanged() {
+    invalidateReadCache()
     state.alertRevision++
     alertsChannel?.postMessage({ type: 'alerts-changed' })
   }

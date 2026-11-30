@@ -111,6 +111,7 @@ import { Delete, Edit, Search } from '@element-plus/icons-vue'
 import { defineAsyncComponent, reactive, ref } from 'vue'
 import { ElMessage, type FormItemRule } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
+import { invalidateReadCache } from '@/composables/readCache'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
 import { writeRecord, deleteRecord } from '@/composables/recordActions'
 import { editableResident } from '@/composables/residentFields'
@@ -197,7 +198,8 @@ function createResident() {
     if (!valid) return
     void writeRecord('api/v1/residents/create', editableResident(createForm), '添加老人成功', async () => {
       createDialogVisible.value = false
-      await loadResidents(true)
+      invalidateReadCache('api/v1/residents/')
+      await loadResidents(true, true)
     })
   })
 }
@@ -209,12 +211,16 @@ function updateResident() {
       ...editableResident(draft), oldId: draft.oldId
     }, '编辑老人信息成功', async () => {
       editDialogVisible.value = false
-      await loadResidents(true)
+      invalidateReadCache('api/v1/residents/')
+      await loadResidents(true, true)
     })
   })
 }
 function deleteResident(oldId: number | string) {
-  return deleteRecord('api/v1/residents/delete', { oldId }, '此操作将永久删除该长者信息，是否继续？', () => loadResidents(true))
+  return deleteRecord('api/v1/residents/delete', { oldId }, '此操作将永久删除该长者信息，是否继续？', () => {
+    invalidateReadCache('api/v1/residents/')
+    return loadResidents(true, true)
+  })
 }
 function resetCreateForm() {
   createFormRef.value?.resetFields()

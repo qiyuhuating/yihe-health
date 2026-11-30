@@ -1,4 +1,11 @@
 import { readTimeoutError } from '../api/httpContract'
+import { getReadCache, invalidateReadCache, setReadCache } from './readCache'
+
+export interface LatestReadSwrOptions<P> {
+  key: (params: P) => string
+  ttlMs?: number
+  onCacheHit?: () => void
+}
 
 // Read-only queue: an abandoned transport must never delay or overwrite newer state.
 export function awaitAbortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -22,7 +29,7 @@ export function createLatestRead<P, T>(
   accept: (value: T, params: P) => void,
   reject: (error: unknown) => void,
   busy: (value: boolean) => void,
-  options: { timeoutMs?: number; key?: (params: P) => string } = {}
+  options: { timeoutMs?: number; key?: (params: P) => string; swr?: LatestReadSwrOptions<P> } = {}
 ) {
   const timeoutMs = options.timeoutMs ?? 10_000
   let revision = 0
@@ -31,6 +38,13 @@ export function createLatestRead<P, T>(
   let controller: AbortController | undefined
   let currentKey: string | undefined
   let disposed = false
+  let isBusy = false
+
+  function setBusy(value: boolean) {
+    if (isBusy === value) return
+    isBusy = value
+    busy(value)
+  }
 
   async function drain() {
     try {
@@ -38,6 +52,7 @@ export function createLatestRead<P, T>(
         const job = pending
         pending = undefined
         currentKey = options.key?.(job.params)
+        const swrKey = options.swr?.key(job.params)
         const current = new AbortController()
         controller = current
         let timedOut = false
@@ -51,7 +66,10 @@ export function createLatestRead<P, T>(
               if (current.signal.aborted) throw new Error('read aborted')
               return read(job.params, current.signal)
             }), current.signal)
-          if (!disposed && job.revision === revision) accept(value, job.params)
+          if (!disposed) {
+            if (swrKey !== undefined) setReadCache(swrKey, value, options.swr?.ttlMs)
+            if (job.revision === revision) accept(value, job.params)
+          }
         } catch (error) {
           if (!disposed && job.revision === revision) {
             if (timedOut) reject(readTimeoutError())
@@ -65,7 +83,7 @@ export function createLatestRead<P, T>(
       }
     } finally {
       active = undefined
-      if (!disposed) busy(false)
+      if (!disposed) setBusy(false)
     }
   }
 
@@ -75,11 +93,22 @@ export function createLatestRead<P, T>(
     if (key !== undefined && active && (pending ? options.key?.(pending.params) === key : controller !== undefined && !controller.signal.aborted && currentKey === key)) {
       return active
     }
-    pending = { params, revision: ++revision }
+    const jobRevision = ++revision
+    let swrHit = false
+    const swrKey = options.swr?.key(params)
+    if (swrKey !== undefined) {
+      const cached = getReadCache<T>(swrKey)
+      if (cached !== undefined) {
+        swrHit = true
+        accept(cached, params)
+        options.swr?.onCacheHit?.()
+      }
+    }
+    pending = { params, revision: jobRevision }
     controller?.abort()
     if (!active) {
       active = Promise.resolve().then(drain)
-      busy(true)
+      if (!swrHit) setBusy(true)
     }
     return active
   }
@@ -91,14 +120,18 @@ export function createLatestRead<P, T>(
     controller?.abort()
   }
 
+  function invalidate(prefix?: string) {
+    invalidateReadCache(prefix)
+  }
+
   function dispose() {
     if (disposed) return
     disposed = true
     pending = undefined
     revision++
     controller?.abort()
-    if (active) busy(false)
+    if (active) setBusy(false)
   }
 
-  return { run, cancel, dispose }
+  return { run, cancel, invalidate, dispose }
 }
