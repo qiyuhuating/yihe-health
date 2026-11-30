@@ -48,6 +48,12 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertEqual(classify(["README.md", "frontend/src/App.vue"]),
                          classify(["frontend/src/App.vue"]))
 
+    def test_frontend_entry_html_triggers_ui_quality(self):
+        got = classify(["frontend/index.html"])
+        self.assertTrue(got["frontend"])
+        self.assertTrue(got["ui"])
+        self.assertTrue(got["codeql_js"])
+
 
 if __name__ == "__main__":
     unittest.main()

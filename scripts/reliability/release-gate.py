@@ -27,12 +27,17 @@ REQUIRED_CI_JOBS = (
     "Deployment and alerts / compose-and-alert-rules",
     "Current-source vulnerability scan",
 )
-REQUIRED_SECURITY_JOBS = ("CodeQL / go", "CodeQL / javascript-typescript")
+REQUIRED_SECURITY_JOBS = (
+    "CodeQL / go",
+    "CodeQL / javascript-typescript",
+    "Security gate / required",
+)
 REQUIRED_ARTIFACTS = (
     f"backend-{BACKEND_GO_VERSION}-", "frontend-", "ui-quality-",
     "watch-", "watch-integration-", "watch-native-", "windows-sidecar-",
-    "windows-desktop-", "security-",
+    "windows-desktop-", "watchdog-process-", "security-",
 )
+REQUIRED_SECURITY_ARTIFACTS = ("codeql-go-", "codeql-javascript-typescript-")
 
 
 def collection(api, path, key):
@@ -50,19 +55,38 @@ def collection(api, path, key):
 
 
 def require_jobs(api, base, run, required):
-    attempt = run.get("run_attempt", 1)
+    attempt = run.get("run_attempt") or 1
     if not isinstance(attempt, int) or attempt < 1:
         raise ValueError("invalid workflow attempt")
     path = f"{base}/actions/runs/{run['id']}/attempts/{attempt}/jobs"
     jobs = collection(api, path, "jobs")
     for name in required:
-        matches = [job for job in jobs if job["name"] == name]
+        matches = [job for job in jobs if job.get("name") == name]
         if len(matches) != 1:
             raise ValueError("missing or ambiguous required job: " + name)
         job = matches[0]
-        if job["status"] != "completed" or job["conclusion"] != "success":
+        if job.get("status") != "completed" or job.get("conclusion") != "success":
             raise ValueError("required job did not pass: " + name)
     return [{"name": name, "conclusion": "success"} for name in required]
+
+
+def require_artifacts(api, base, run, branch, sha, prefixes):
+    """Verify required artifacts exist, are hashed, non-empty, and bound to this run."""
+    artifacts = collection(api, f"{base}/actions/runs/{run['id']}/artifacts", "artifacts")
+    evidence = []
+    for prefix in prefixes:
+        matches = [a for a in artifacts if a.get("name") == prefix + sha and not a.get("expired")]
+        digest = matches[0].get("digest") if len(matches) == 1 else None
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError("missing, ambiguous, expired or unhashed evidence artifact: " + prefix + sha)
+        if matches[0].get("size_in_bytes", 0) <= 0:
+            raise ValueError("empty required evidence artifact: " + prefix + sha)
+        artifact_run = matches[0].get("workflow_run") or {}
+        if (artifact_run.get("head_sha") != sha or artifact_run.get("id") != run["id"]
+                or artifact_run.get("head_branch") != branch):
+            raise ValueError("artifact source differs from requested release")
+        evidence.append({key: matches[0][key] for key in ("id", "name", "digest", "size_in_bytes")})
+    return evidence
 
 
 def get_api(path):
@@ -78,49 +102,42 @@ def get_api(path):
 
 
 def verify(repo, branch, sha, api=get_api):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or ".." in repo:
+        raise ValueError("repository must be in owner/name format")
+    if not branch or not branch.strip():
+        raise ValueError("branch name is required")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("an explicit full lowercase commit SHA is required")
     base = "repos/"+repo
     ref = base+"/branches/"+urllib.parse.quote(branch, safe="")
-    if api(ref)["commit"]["sha"] != sha:
+    if (api(ref).get("commit") or {}).get("sha") != sha:
         raise ValueError("branch head differs from requested release source")
     # Query all event types. The PR-only connector helper cannot prove that a
     # push-triggered run is absent or successful.
     runs = collection(api, base+"/actions/runs?head_sha="+sha, "workflow_runs")
     selected = []
     for workflow in (".github/workflows/ci.yml", ".github/workflows/security.yml"):
-        matching = [run for run in runs if run["head_sha"] == sha and run["path"] == workflow
+        matching = [run for run in runs if run.get("head_sha") == sha and run.get("path") == workflow
                     and run.get("event") in ("push", "workflow_dispatch")
                     and run.get("head_branch") == branch]
         if not matching:
             raise ValueError("no exact-source run: "+workflow)
-        run = max(matching, key=lambda item: (item["id"], item.get("run_attempt", 1)))
-        if run["status"] != "completed" or run["conclusion"] != "success":
+        run = max(matching, key=lambda item: (item["id"], item.get("run_attempt") or 1))
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise ValueError("latest exact-source workflow is not successful: "+workflow)
         selected.append(run)
-    ci = selected[0]
+    ci, security = selected[0], selected[1]
     jobs = require_jobs(api, base, ci, REQUIRED_CI_JOBS)
-    security_jobs = require_jobs(api, base, selected[1], REQUIRED_SECURITY_JOBS)
-    artifacts = collection(api, base+"/actions/runs/"+str(ci["id"])+"/artifacts", "artifacts")
-    evidence = []
-    for prefix in REQUIRED_ARTIFACTS:
-        matches = [a for a in artifacts if a["name"] == prefix+sha and not a["expired"]]
-        digest = matches[0].get("digest") if len(matches) == 1 else None
-        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            raise ValueError("missing, ambiguous, expired or unhashed evidence artifact: "+prefix+sha)
-        if matches[0].get("size_in_bytes", 0) <= 0:
-            raise ValueError("empty required evidence artifact: " + prefix + sha)
-        artifact_run = matches[0].get("workflow_run", {})
-        if (artifact_run.get("head_sha") != sha or artifact_run.get("id") != ci["id"]
-                or artifact_run.get("head_branch") != branch):
-            raise ValueError("artifact source differs from requested release")
-        evidence.append({key: matches[0][key] for key in ("id", "name", "digest", "size_in_bytes")})
-    if api(ref)["commit"]["sha"] != sha:
+    security_jobs = require_jobs(api, base, security, REQUIRED_SECURITY_JOBS)
+    evidence = require_artifacts(api, base, ci, branch, sha, REQUIRED_ARTIFACTS)
+    security_evidence = require_artifacts(api, base, security, branch, sha, REQUIRED_SECURITY_ARTIFACTS)
+    if (api(ref).get("commit") or {}).get("sha") != sha:
         raise ValueError("branch moved during verification; rerun on the new head")
     return {"source_sha": sha, "branch": branch, "repository": repo,
             "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "workflows": [{key: r[key] for key in ("id", "head_sha", "html_url", "conclusion")} for r in selected],
             "artifacts": evidence,
+            "security_artifacts": security_evidence,
             "jobs": jobs, "security_jobs": security_jobs,
             "scope": "Software build evidence includes UI, native HAP and actual Windows distributions. Simulator flows, data migration, sustained capacity, repository protection and final independent review retain their own acceptance records."}
 

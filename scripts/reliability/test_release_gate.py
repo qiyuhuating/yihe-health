@@ -19,7 +19,9 @@ CI_JOBS = (
 )
 ARTIFACT_PREFIXES = (f"backend-{gate.BACKEND_GO_VERSION}-", "frontend-", "ui-quality-",
                      "watch-", "watch-integration-", "watch-native-", "windows-sidecar-",
-                     "windows-desktop-", "security-")
+                     "windows-desktop-", "watchdog-process-", "security-")
+SECURITY_JOBS = ("CodeQL / go", "CodeQL / javascript-typescript", "Security gate / required")
+SECURITY_ARTIFACT_PREFIXES = ("codeql-go-", "codeql-javascript-typescript-")
 
 
 class ReleaseGateTests(unittest.TestCase):
@@ -31,10 +33,13 @@ class ReleaseGateTests(unittest.TestCase):
                      for i,path in enumerate((".github/workflows/ci.yml", ".github/workflows/security.yml"), 1)],
             "jobs": [{"name": name, "status": "completed", "conclusion": "success"} for name in CI_JOBS],
             "security_jobs": [{"name": name, "status": "completed", "conclusion": "success"}
-                              for name in ("CodeQL / go", "CodeQL / javascript-typescript")],
+                              for name in SECURITY_JOBS],
             "artifacts": [{"id": i, "name": prefix+SHA, "expired": False, "digest": "sha256:"+"b"*64, "size_in_bytes": 42,
                            "workflow_run": {"id": 1, "head_sha": SHA, "head_branch": "preview"}}
                           for i,prefix in enumerate(ARTIFACT_PREFIXES,1)],
+            "security_artifacts": [{"id": i+100, "name": prefix+SHA, "expired": False, "digest": "sha256:"+"c"*64, "size_in_bytes": 42,
+                                    "workflow_run": {"id": 2, "head_sha": SHA, "head_branch": "preview"}}
+                                   for i,prefix in enumerate(SECURITY_ARTIFACT_PREFIXES,1)],
         }
 
     def api(self, data):
@@ -47,7 +52,8 @@ class ReleaseGateTests(unittest.TestCase):
                 key = "security_jobs" if "/runs/2/" in path else "jobs"
                 items, output = data[key], "jobs"
             elif "/artifacts?" in path:
-                items, output = data["artifacts"], "artifacts"
+                key = "security_artifacts" if "/runs/2/" in path else "artifacts"
+                items, output = data[key], "artifacts"
             else:
                 items, output = data["runs"], "workflow_runs"
             return {output: items[(page-1)*100:page*100]}
@@ -57,6 +63,7 @@ class ReleaseGateTests(unittest.TestCase):
         result = gate.verify("owner/repo", "preview", SHA, self.api(self.fixture()))
         self.assertEqual(result["source_sha"], SHA)
         self.assertEqual(len(result["artifacts"]), len(ARTIFACT_PREFIXES))
+        self.assertEqual(len(result["security_artifacts"]), len(SECURITY_ARTIFACT_PREFIXES))
         self.assertEqual(len(result["jobs"]), len(CI_JOBS))
 
     def test_every_required_job_must_pass_even_when_workflow_and_core_gate_are_green(self):
@@ -100,11 +107,53 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn(f"backend-{versions[0]}-", ARTIFACT_PREFIXES)
 
     def test_security_workflow_green_does_not_mask_skipped_codeql(self):
-        for job in ("CodeQL / go", "CodeQL / javascript-typescript"):
-            data = self.fixture()
-            next(item for item in data["security_jobs"] if item["name"] == job)["conclusion"] = "skipped"
-            with self.assertRaises(ValueError):
-                gate.verify("owner/repo", "preview", SHA, self.api(data))
+        for job in SECURITY_JOBS:
+            with self.subTest(job=job):
+                data = self.fixture()
+                next(item for item in data["security_jobs"] if item["name"] == job)["conclusion"] = "skipped"
+                with self.assertRaises(ValueError):
+                    gate.verify("owner/repo", "preview", SHA, self.api(data))
+
+    def test_security_artifacts_are_required_and_bound_to_security_run(self):
+        for prefix in SECURITY_ARTIFACT_PREFIXES:
+            with self.subTest(artifact=prefix):
+                data = self.fixture()
+                data["security_artifacts"] = [a for a in data["security_artifacts"] if a["name"] != prefix + SHA]
+                with self.assertRaises(ValueError):
+                    gate.verify("owner/repo", "preview", SHA, self.api(data))
+        data = self.fixture()
+        data["security_artifacts"][0]["workflow_run"]["id"] = 1
+        with self.assertRaises(ValueError):
+            gate.verify("owner/repo", "preview", SHA, self.api(data))
+
+    def test_handles_null_workflow_run_and_null_run_attempt_and_bad_repo_branch(self):
+        data = self.fixture()
+        data["artifacts"][0]["workflow_run"] = None
+        with self.assertRaises(ValueError):
+            gate.verify("owner/repo", "preview", SHA, self.api(data))
+
+        data = self.fixture()
+        data["runs"][0]["run_attempt"] = None
+        result = gate.verify("owner/repo", "preview", SHA, self.api(data))
+        self.assertEqual(result["source_sha"], SHA)
+
+        for bad_repo in ("", "owner", "owner/repo/extra", "../evil"):
+            with self.subTest(repo=bad_repo):
+                with self.assertRaises(ValueError):
+                    gate.verify(bad_repo, "preview", SHA, self.api(self.fixture()))
+        with self.assertRaises(ValueError):
+            gate.verify("owner/repo", "   ", SHA, self.api(self.fixture()))
+
+    def test_required_artifacts_and_security_gate_align_with_workflows(self):
+        workflows_dir = Path(__file__).resolve().parents[2] / ".github/workflows"
+        deploy_wf = (workflows_dir / "deploy-contract.yml").read_text(encoding="utf-8")
+        security_wf = (workflows_dir / "security.yml").read_text(encoding="utf-8")
+        ui_wf = (workflows_dir / "ui-quality.yml").read_text(encoding="utf-8")
+        self.assertIn("test rules /etc/prometheus/alerts_test.yml", deploy_wf)
+        self.assertIn("name: watchdog-process-", deploy_wf)
+        self.assertIn("name: ui-quality-", ui_wf)
+        self.assertIn("name: Security gate / required", security_wf)
+        self.assertIn("name: codeql-${{ matrix.language }}-", security_wf)
 
     def test_only_trusted_preview_push_or_dispatch_runs_qualify(self):
         for update in ({"event": "pull_request"}, {"head_branch": "unreviewed-branch"}, {"head_sha": "b"*40}):
@@ -192,7 +241,7 @@ class ReleaseGateTests(unittest.TestCase):
         data = self.fixture()
         for run in data["runs"]:
             run["head_branch"] = "main"
-        for artifact in data["artifacts"]:
+        for artifact in data["artifacts"] + data["security_artifacts"]:
             artifact["workflow_run"]["head_branch"] = "main"
         result = gate.verify("owner/repo", "main", SHA, self.api(data))
         self.assertEqual(result["branch"], "main")
