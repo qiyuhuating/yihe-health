@@ -11,6 +11,14 @@ name = "yihe_core"
 path = "src/lib.rs"
 crate-type = ["rlib", "staticlib"]
 
+[features]
+default = []
+next-experimental = []
+
+[[example]]
+name = "rolling_bench"
+required-features = ["next-experimental"]
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

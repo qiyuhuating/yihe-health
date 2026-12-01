@@ -98,6 +98,8 @@ jobs:
           cargo +1.100.0 fmt --check
           cargo +1.100.0 clippy --locked --all-targets -- -D warnings
           cargo +1.100.0 test --locked --all-targets
+          cargo +1.100.0 clippy --locked --all-targets --features next-experimental -- -D warnings
+          cargo +1.100.0 test --locked --all-targets --features next-experimental
       - name: Verify native Rust gateway
         working-directory: experiments/rust-gateway
         run: |

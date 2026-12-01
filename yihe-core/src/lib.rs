@@ -3,7 +3,9 @@
 
 mod baseline;
 mod ffi;
+#[cfg(feature = "next-experimental")]
 pub mod rolling;
+#[cfg(feature = "next-experimental")]
 pub mod rules;
 mod simd;
 
