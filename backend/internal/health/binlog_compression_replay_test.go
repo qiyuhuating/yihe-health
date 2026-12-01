@@ -17,7 +17,7 @@ import (
 func TestBinlogCompressionReplay(t *testing.T) {
 	mode := os.Getenv("YIHE_BINLOG_REPLAY_MODE")
 	if mode == "" {
-		t.Skip("requires private binlog replay supervisor")
+		t.Skip("opt-in: requires private binlog replay supervisor")
 	}
 	root := os.Getenv("YIHE_ALLOCATION_CRASH_ROOT")
 	if !filepath.IsAbs(root) || (mode != "source" && mode != "target") || filepath.Base(root) != "allocation-compression-"+mode {

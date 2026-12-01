@@ -109,6 +109,10 @@ func expandPackedHistory(raw []byte, scope string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// MEDIUMBLOB limits the experimental persisted payload to 16 MiB minus one.
+	if len(sample) > (1<<24)-1 {
+		return nil, errors.New("packed history sample exceeds MEDIUMBLOB limit")
+	}
 	out := make([]byte, 0, len(sample)+160)
 	out = append(out, `{"sampleId":"`...)
 	out = append(out, id...)

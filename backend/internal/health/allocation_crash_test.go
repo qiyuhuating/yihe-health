@@ -132,7 +132,7 @@ func crashExtent(t *testing.T, p *db.Database, round int) {
 func TestNativeAllocationCrashRecovery(t *testing.T) {
 	mode := os.Getenv("YIHE_ALLOCATION_CRASH_MODE")
 	if mode == "" {
-		t.Skip("requires dedicated crash supervisor")
+		t.Skip("opt-in: requires dedicated crash supervisor")
 	}
 	root := os.Getenv("YIHE_ALLOCATION_CRASH_ROOT")
 	if !filepath.IsAbs(root) || filepath.Base(root) != "allocation-crash" || (mode != "write" && mode != "recover") {
@@ -249,7 +249,7 @@ func TestNativeAllocationCrashRecovery(t *testing.T) {
 func TestNativeAllocationGrowth(t *testing.T) {
 	mode := os.Getenv("YIHE_ALLOCATION_GROWTH")
 	if mode == "" {
-		t.Skip("requires dedicated growth supervisor")
+		t.Skip("opt-in: requires dedicated growth supervisor")
 	}
 	root := os.Getenv("YIHE_ALLOCATION_CRASH_ROOT")
 	if !filepath.IsAbs(root) || (mode != "default" && mode != "allocated") || filepath.Base(root) != "allocation-growth-"+mode {

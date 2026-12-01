@@ -152,7 +152,7 @@ func legacyMaintainCommands(ctx context.Context, h *Handler) error {
 
 func TestCommandMaintenanceCommitAB(t *testing.T) {
 	if os.Getenv("RUN_COMMAND_MAINTENANCE_AB") != "1" {
-		t.Skip("isolated MySQL A/B")
+		t.Skip("opt-in: isolated MySQL A/B")
 	}
 	pool := dbtest.Fixture(t)
 	var datadir string

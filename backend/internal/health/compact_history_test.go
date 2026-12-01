@@ -112,3 +112,13 @@ func TestPackedHistoryLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestPackedHistoryOversizeRejected(t *testing.T) {
+	sample := append([]byte{'{', '"', 'x', '"', ':', '"'}, bytes.Repeat([]byte{'a'}, 1<<24)...)
+	sample = append(sample, '"', '}')
+	owner := Owner{OldID: 12, Epoch: 9}
+	packed := packHistory(nil, owner, sample)
+	if _, err := expandPackedHistory(packed, changePayloadScope(77, owner.OldID, Digest([]byte("test")))); err == nil {
+		t.Fatal("accepted oversized packed history")
+	}
+}

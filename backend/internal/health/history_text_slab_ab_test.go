@@ -12,7 +12,7 @@ import (
 
 func TestHistoryTextSlabSameFixtureAB(t *testing.T) {
 	if os.Getenv("RUN_HISTORY_TEXT_SLAB_AB") != "1" {
-		t.Skip("isolated MySQL comparison")
+		t.Skip("opt-in: isolated MySQL comparison")
 	}
 	for _, mode := range []string{"fresh", "revision"} {
 		t.Run(mode, func(t *testing.T) {

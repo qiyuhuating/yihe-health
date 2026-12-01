@@ -236,7 +236,7 @@ func dailyBatchXids(t *testing.T, p *db.Database, file string, from, to uint64) 
 
 func TestDailyBatchCommitAB(t *testing.T) {
 	if os.Getenv("RUN_DAILY_BATCH_AB") != "1" {
-		t.Skip("isolated MySQL benchmark")
+		t.Skip("opt-in: isolated MySQL benchmark")
 	}
 	p, box, ids, _ := dailyBatchFixture(t)
 	ctx := t.Context()

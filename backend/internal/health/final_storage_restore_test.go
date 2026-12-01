@@ -15,7 +15,7 @@ import (
 // One logical restore drill for the combined experimental writer and index.
 func TestFinalPhysicalStorageRestoreMySQL(t *testing.T) {
 	if os.Getenv("TEST_LATEST_REFERENCE_RESTORE") != "1" {
-		t.Skip("requires isolated native MySQL backup tools")
+		t.Skip("opt-in: requires isolated native MySQL backup tools")
 	}
 	p, box, samples := protectedWriteFixture(t)
 	ctx := t.Context()
