@@ -22,7 +22,7 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 	observability.Default.Set(`yihe_outbox_backlog{queue="care"}`, float64(carePending))
 	observability.Default.Set(`yihe_outbox_backlog{queue="message"}`, float64(messagesPending))
 	observability.Default.Set("yihe_rules_active", float64(rulesActive))
-	observability.Default.Set("yihe_capability_heartbeat_timestamp_seconds", float64(time.Now().Unix()))
+
 	// A negative probe only skips an empty maintenance cycle. Concurrent
 	// inserts are observed on the next two-second tick; every actual
 	// transition still uses the original binding and expiry predicates.
@@ -48,10 +48,12 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 			return err
 		}
 	}
+	observability.Default.Set("yihe_capability_heartbeat_timestamp_seconds", float64(time.Now().Unix()))
 	return nil
 }
 
 func (h *Handler) RunCapabilities(ctx context.Context) {
+	observability.Default.Set("yihe_capability_heartbeat_timestamp_seconds", 0)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {

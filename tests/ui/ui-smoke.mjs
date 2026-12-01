@@ -180,6 +180,41 @@ async function auditHorizontalOverflow (client) {
   }
 }
 
+async function auditKeyboardFocus (client) {
+  for (let i = 0; i < 2; i++) {
+    await client.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Tab',
+      code: 'Tab',
+      windowsVirtualKeyCode: 9,
+      nativeVirtualKeyCode: 9
+    })
+    await client.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Tab',
+      code: 'Tab',
+      windowsVirtualKeyCode: 9,
+      nativeVirtualKeyCode: 9
+    })
+  }
+  const result = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const el = document.activeElement
+      if (!el || el === document.body || el === document.documentElement) {
+        return { focused: false, tag: null }
+      }
+      const rect = el.getBoundingClientRect()
+      return {
+        focused: rect.width > 0 && rect.height > 0,
+        tag: el.tagName.toLowerCase(),
+        id: el.id || null
+      }
+    })()`,
+    returnByValue: true
+  })
+  return result.result?.value || { focused: false, tag: null }
+}
+
 async function main () {
   await waitForChrome()
   const target = await openTarget()
@@ -219,6 +254,7 @@ async function main () {
     const accessibleNameViolations = auditAccessibilityTree(tree)
     const undersizedTargets = await auditTargetSizes(client)
     const horizontalOverflow = await auditHorizontalOverflow(client)
+    const keyboardFocus = await auditKeyboardFocus(client)
 
     const screenshot = await client.send('Page.captureScreenshot', {
       format: 'png',
@@ -235,10 +271,11 @@ async function main () {
       screenshot: outputPath,
       accessibleNameViolations,
       undersizedTargets,
-      horizontalOverflow
+      horizontalOverflow,
+      keyboardFocus
     }, null, 2))
 
-    if (accessibleNameViolations.length || undersizedTargets.length || horizontalOverflow.overflows) {
+    if (accessibleNameViolations.length || undersizedTargets.length || horizontalOverflow.overflows || !keyboardFocus.focused) {
       process.exitCode = 1
     }
   } finally {

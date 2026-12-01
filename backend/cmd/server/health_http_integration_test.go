@@ -151,7 +151,7 @@ func TestHealthHTTPAuditAndSOSUnderPoolSaturation(t *testing.T) {
 	}
 	defer conn.Close()
 	waitBefore := pool.Stats().WaitCount
-	const queued = 4
+	const queued = readBudgetPerActor
 	var wg sync.WaitGroup
 	errs := make(chan error, queued)
 	for range queued {
