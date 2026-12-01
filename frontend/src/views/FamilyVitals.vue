@@ -29,7 +29,7 @@
       </el-table-column>
     </el-table>
     <section v-if="mobileLayout && oldsList.length" class="family-record-cards" aria-label="心率与血压记录">
-      <article v-for="item in oldsList" :key="item.oldId" class="family-record-card">
+      <article v-for="(item, index) in oldsList" :key="`${item.oldId ?? ''}-${item.createTime ?? index}`" class="family-record-card">
         <h2>{{ item.name || '健康记录' }}</h2>
         <dl>
           <dt>血压状态</dt><dd :class="stateClass(item.preState)">{{ stateLabel(item.preState) }}{{ item.preState == 1 ? '，请查看详情' : '' }}</dd>
@@ -39,7 +39,7 @@
         <el-button type="primary" @click="showDetails(item)">查看心率和血压详情</el-button>
       </article>
     </section>
-    <div v-else-if="mobileLayout" class="family-record-empty">{{ isLoading ? '正在加载健康记录…' : loadError || '暂时没有心率或血压记录。' }}</div>
+    <div v-else-if="mobileLayout && !loadError" class="family-record-empty">{{ isLoading ? '正在加载健康记录…' : '暂时没有心率或血压记录。' }}</div>
 
     <el-dialog :title="chartName ? chartName + '的健康详情' : '心率与血压详情'" width="92%" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts" >
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert><el-button v-if="chartError" link @click="showDetails({ name: chartName })">重新加载详情</el-button><div v-loading="chartLoading" class="health-chart-grid">
@@ -116,5 +116,6 @@ onBeforeUnmount(reads.dispose)
 <style scoped>
 .health-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .rate-chart { width: 100%; min-width: 0; height: 320px; border: 1px solid var(--care-border-soft); border-radius: 12px; background: #fbfcf8; }
+.family-record-card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 @media (max-width: 760px) { .health-chart-grid { grid-template-columns: 1fr; gap: 16px; } .rate-chart { height: 280px; } }
 </style>

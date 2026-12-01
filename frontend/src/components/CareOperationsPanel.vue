@@ -57,7 +57,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import { isAxiosError } from 'axios'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
@@ -87,8 +87,8 @@ interface Diagnostics {
 }
 
 const diagnostics = ref<Diagnostics | null>(null)
-const staff = ref<Staff[]>([])
-const accesses = ref<AccessEntry[]>([])
+const staff = shallowRef<Staff[]>([])
+const accesses = shallowRef<AccessEntry[]>([])
 const authorized = ref(false)
 const canAudit = computed(() => mayReadCareAudit(authState.account))
 const isSupervisor = computed(() => mayManageCareStaff(authState.account))
@@ -195,9 +195,12 @@ async function ifAudit() {
 }
 
 onMounted(() => {
-  if (isSupervisor.value) void refresh()
-  else if (canAudit.value) void ifAudit()
-  stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  if (isSupervisor.value) {
+    void refresh()
+    stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  } else if (canAudit.value) {
+    void ifAudit()
+  }
 })
 onBeforeUnmount(() => {
   disposed = true

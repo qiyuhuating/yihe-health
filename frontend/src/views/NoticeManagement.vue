@@ -16,8 +16,9 @@
         <el-table-column type="index" label="序号" width="80" align="center"></el-table-column>
         <el-table-column prop="title" label="公告标题" min-width="260" show-overflow-tooltip></el-table-column>
         <el-table-column prop="time" label="发布时间" width="190" align="center"></el-table-column>
-        <el-table-column label="操作" width="180" align="center">
+        <el-table-column label="操作" width="240" align="center">
           <template #default="scope" >
+            <el-button size="small" plain @click="getDetail(scope.row)">查看</el-button>
             <el-button size="small" @click="handleEdit(scope.$index, scope.row)">编辑</el-button>
             <el-button size="small" type="danger" :disabled="deletingId !== null" @click="handleDelete(scope.$index, scope.row)">删除</el-button>
           </template>
@@ -28,7 +29,7 @@
         <el-pagination @size-change="handleSizeChange" @current-change="changePage" v-model:current-page="currentPage" :page-size="pageSize" layout="total, prev, pager, next" :pager-count="5" :total="total"></el-pagination>
       </div>
     </section>
-    <el-dialog title="展示图片预览" v-model="previewVisible"><img class="gallery-preview" :src="previewUrl" alt="选中的展示图片" decoding="async"></el-dialog>
+    <el-dialog title="展示图片预览" v-model="previewVisible"><img class="gallery-preview" :src="previewUrl" alt="选中的展示图片" loading="lazy" decoding="async"></el-dialog>
 
     <details class="upload-panel"><summary class="image-maintenance-summary">更多展示图片设置<span>公告附图请在公告编辑中添加</span></summary><div class="image-maintenance-body">
       <div class="upload-heading"><div><h2>公告图片</h2><p>维护独立的展示图片，JPG 格式，单张不超过8MB。</p></div></div>
@@ -52,6 +53,7 @@
 .announcement-actions > .el-button { min-height: var(--care-control-height); }
 .announcement-list-panel .el-table { width: 100% !important; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding-top: 18px; }
+.managed-notice { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .upload-panel { padding-bottom: 18px; }
 .upload-footer { display: flex; justify-content: flex-end; margin-top: 18px; }
 @media (max-width: 760px) { .announcement-list-panel, .upload-panel { padding: 18px 14px; } .announcement-toolbar { align-items: stretch; flex-direction: column; } .announcement-actions { width: 100%; } .pagination-wrap { justify-content: flex-start; overflow-x: auto; } }

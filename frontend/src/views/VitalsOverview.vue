@@ -89,11 +89,12 @@
         :total="total" />
     </div>
 
-    <HealthAlertDialog :dialog="alertDialog" @resolve="resolveAlert" />
+    <HealthAlertDialog v-if="alertDialog.visible" :dialog="alertDialog" @resolve="resolveAlert" />
 
     <el-dialog title="健康记录详情" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts">
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert>
-      <div v-loading="chartLoading" class="record-chart-content"><div class="record-chart trend-chart" ref="primaryChartElement"></div><div class="record-chart trend-chart" ref="secondaryChartElement"></div></div>
+      <el-button v-if="chartError && lastChartRow" link @click="showRoleDialog(lastChartRow)">重新加载详情</el-button>
+      <div v-loading="chartLoading" class="record-chart-content"><div v-show="!chartError" class="record-chart trend-chart" ref="primaryChartElement"></div><div v-show="!chartError" class="record-chart trend-chart" ref="secondaryChartElement"></div></div>
       <template #footer><div  class="dialog-footer"><el-button type="primary" @click="detailsVisible = false">关闭详情</el-button></div></template>
     </el-dialog>
   </div>
@@ -102,7 +103,7 @@
 
 <script setup lang="ts">
 import { Check, Search, WarningFilled } from '@element-plus/icons-vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
@@ -111,8 +112,9 @@ import { createLatestRead } from '@/composables/latestRead'
 import { api, accepted, type Envelope } from '../api/client'
 import { apiErrorMessage, transportOutcome, UNCONFIRMED_MESSAGE } from '../api/httpContract'
 import RecordCards from '@/components/RecordCards.vue'
-import HealthAlertDialog from '@/components/records/HealthAlertDialog.vue'
 import type { VitalAlertDetail, VitalAlertState } from '@/domain/vitals'
+
+const HealthAlertDialog = defineAsyncComponent(() => import('@/components/records/HealthAlertDialog.vue'))
 
 interface VitalRow {
   oldId: number | string
@@ -138,6 +140,7 @@ const {
   responseKey: 'vitalRecords',
   buildQuery: () => ({ name: searchText.value, timeFirst: '', timeLast: '' })
 })
+const lastChartRow = ref<VitalRow | null>(null)
 const onlyPendingAlerts = ref(false)
 const displayedVitals = computed(() => onlyPendingAlerts.value
   ? vitalRecords.value.filter(row => row.rateState == 1 || row.preState == 1)
@@ -201,8 +204,14 @@ function showAlertByKind(kind: string) {
   const target = vitalRecords.value.find(row =>
     kind === 'rate' ? row.rateState == 1 : row.preState == 1
   )
+  const label = kind === 'rate' ? '心率' : '血压'
+  const globalCount = Number(kind === 'rate' ? rateCount.value : preCount.value)
   if (!target) {
-    ElMessage({ type: 'success', message: '当前没有未处理的' + (kind === 'rate' ? '心率' : '血压') + '异常' })
+    if (globalCount > 0) {
+      ElMessage({ type: 'info', message: `共有 ${globalCount} 条未处理的${label}异常，当前页暂无，请切换分页或搜索查看` })
+    } else {
+      ElMessage({ type: 'success', message: `当前没有未处理的${label}异常` })
+    }
     return
   }
   void loadAlertDetail(null, target.name, target.oldId, kind)
@@ -258,6 +267,7 @@ function togglePendingAlerts() {
   onlyPendingAlerts.value = true
 }
 function showRoleDialog(row: VitalRow) {
+  lastChartRow.value = row
   return showRecordDetails('vitals', row.oldId, row.name)
 }
 onMounted(() => { void loadAlertCount() })

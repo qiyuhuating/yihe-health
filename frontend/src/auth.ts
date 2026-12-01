@@ -42,7 +42,7 @@ function clearProfile () {
   }
 }
 
-function invalidateSession(clearIdentity = true) {
+export function invalidateSession(clearIdentity = true) {
   sessionGeneration++
   pending = null
   loaded = false

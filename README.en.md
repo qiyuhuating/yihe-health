@@ -46,6 +46,8 @@ Yihe combines resident records, wearable readings, location alerts, and care tas
 
 **Operational limits:** missing readings are not evidence of normal health. A notification gateway accepting a request does not prove message delivery or that staff responded. Unattended SOS handling needs an independent, always-on service, reliable notification channels, and staffed procedures.
 
+The family overview keeps confirmed health samples visible during a pending refresh and explicitly labels them as previously retrieved records.
+
 Daily statistics refresh on demand: querying a stale day returns a pending status until background recomputation finishes. Unrequested historical days are not continuously recomputed.
 
 Automatic watch sync combines pending and fresh samples into one upload when queue capacity permits, preserving record IDs and durable acknowledgements.
