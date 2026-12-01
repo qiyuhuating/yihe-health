@@ -22,12 +22,13 @@ import (
 	"yihe-care/internal/auth"
 	"yihe-care/internal/blob"
 	dbstore "yihe-care/internal/db"
+	"yihe-care/internal/db/dbtest"
 	"yihe-care/internal/securestore"
 	"yihe-care/internal/session"
 )
 
 func TestMySQLCoordinatedBackupRestore(t *testing.T) {
-	source := testDatabase(t)
+	source := dbtest.MySQL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	seedDevice(t, source)

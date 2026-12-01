@@ -40,7 +40,7 @@ func TestContinuousStatisticsSubmicrosecondWindow(t *testing.T) {
 }
 
 func TestContinuousDailySubmicrosecondInterval(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	h := testHandler(t, pool)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")

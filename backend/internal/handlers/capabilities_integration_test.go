@@ -22,7 +22,7 @@ func capabilityAdmin(h *Handler, f http.HandlerFunc) http.HandlerFunc {
 }
 func commandSetup(t *testing.T) *Handler {
 	t.Helper()
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 1, "supervisor")
 	h := testHandler(t, pool)
@@ -150,7 +150,7 @@ func TestConcurrentPullAndSafeRedelivery(t *testing.T) {
 }
 
 func TestDailyRebuildCorrectionsDeletionAndIsolation(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 1, "supervisor")
 	// Deployments may inherit case-insensitive source column collations.
@@ -232,7 +232,7 @@ func TestDailyRebuildCorrectionsDeletionAndIsolation(t *testing.T) {
 }
 
 func TestFenceDebounceEventsAndCareLink(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 1, "supervisor")
 	h := testHandler(t, pool)
@@ -296,7 +296,7 @@ func TestFenceDebounceEventsAndCareLink(t *testing.T) {
 }
 
 func TestCareVerdictAndVitalReviewAudit(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 1, "supervisor")
 	seedCareAdminDuty(t, pool, 2, "supervisor")
