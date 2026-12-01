@@ -112,6 +112,7 @@ onBeforeUnmount(reads.dispose)
 
 <style scoped>
 
+  .family-record-card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
   .sleep-chart { width: 100%; max-width: 520px; height: 300px; margin: 0 auto; }
 
 </style>

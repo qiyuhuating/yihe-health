@@ -1,3 +1,4 @@
+import { markRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { readErrorMessage } from '../api/httpContract'
 import { awaitAbortable } from './latestRead'
@@ -53,7 +54,7 @@ export function useDeviceWorkbench(
       if (renderFrame !== undefined) return
       renderFrame = requestAnimationFrame(() => {
         renderFrame = undefined
-        if (current()) state.workbench.list = results.filter((row): row is DeviceRecord => row !== null)
+        if (current()) state.workbench.list = markRaw(results.filter((row): row is DeviceRecord => row !== null))
       })
     }
     let nextIndex = 0
@@ -94,7 +95,7 @@ export function useDeviceWorkbench(
       await Promise.all(Array.from({ length: Math.min(6, pending.length) }, () => worker()))
       if (!current()) return
       cancelRender()
-      state.workbench.list = results.filter((row): row is DeviceRecord => row !== null)
+      state.workbench.list = markRaw(results.filter((row): row is DeviceRecord => row !== null))
       if (failed) ElMessage({ type: 'warning', message: readErrorMessage(firstError, '部分异常详情加载失败') })
     } finally {
       if (current()) state.workbench.loading = false

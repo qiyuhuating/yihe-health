@@ -48,14 +48,15 @@
 
 <script setup lang="ts">
 import { Refresh } from '@element-plus/icons-vue'
-import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import { authState } from '../auth'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { createLatestRead } from '../composables/latestRead'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
-import PositionMap from '@/components/PositionMap.vue'
 import { describePositionContext, type PositionContext } from '../utils/positionContext'
+
+const PositionMap = defineAsyncComponent(() => import('@/components/PositionMap.vue'))
 
 const mobileLayout = useCollectionLayout()
 const oldId = computed(() => String(authState.account?.oldId ?? ''))
@@ -91,5 +92,6 @@ onBeforeUnmount(reads.dispose)
 
 <style scoped>
   .position-empty, .unknown-state { color: var(--care-text-muted); font-size: 16px; }
+  .family-record-card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 
 </style>

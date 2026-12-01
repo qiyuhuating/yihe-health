@@ -24,16 +24,18 @@
     <el-dialog title="设备详情" v-model="deviceDetailVisible"><dl v-if="detailDevice" class="device-detail-grid"><dt>设备别名</dt><dd>{{ detailDevice.alias || '未命名设备' }}</dd><dt>设备号</dt><dd>{{ detailDevice.deviceNo }}</dd><dt>设备编号</dt><dd>{{ detailDevice.deviceId }}</dd><dt>设备型号</dt><dd>{{ detailDevice.model || '暂无信息' }}</dd><dt>绑定长者</dt><dd>{{ detailDevice.oldPersonName || '尚未绑定' }}</dd><dt>最近上报</dt><dd>{{ detailDevice.lastTime || '暂无记录' }}</dd><dt>位置坐标</dt><dd>{{ detailDevice.lastLng == null || detailDevice.lastLat == null ? '暂无数据' : detailDevice.lastLng + '，' + detailDevice.lastLat }}</dd></dl><template #footer><span ><el-button type="primary" @click="deviceDetailVisible = false">关闭详情</el-button></span></template></el-dialog>
     <aside class="device-onboarding"><img src="/static/img/care-courtyard.webp" alt="" width="960" height="411" loading="lazy" decoding="async"><div><p class="collection-eyebrow">从一次连接开始</p><h2>让设备，成为关爱的延伸</h2><ol><li>登记手表，获取设备号与密钥。</li><li>在手表端配置连接信息。</li><li>生成绑定码，关联需要照护的长者。</li></ol><p class="collection-caption">设备注册后，请以实际上传记录确认连接是否正常。</p></div></aside>
     
-    <DeviceAlertDialog :alert="alertDialog" @close="alertDialog.visible = false" @resolve="resolveAlert" @retry="retryAlertDetail" @navigate="gotoPage(alertDialog.kind)" />
+    <DeviceAlertDialog v-if="alertDialog.visible" :alert="alertDialog" @close="alertDialog.visible = false" @resolve="resolveAlert" @retry="retryAlertDetail" @navigate="gotoPage(alertDialog.kind)" />
 
-    <DeviceAlertWorkbench :workbench="workbench" :is-resolving="isResolvingAlert" @close="closeWorkbench" @view="row => showAlert(row, row.kind || 'person')" @resolve="resolveAlertRow" />
+    <DeviceAlertWorkbench v-if="workbench.visible" :workbench="workbench" :is-resolving="isResolvingAlert" @close="closeWorkbench" @view="row => showAlert(row, row.kind || 'person')" @resolve="resolveAlertRow" />
 
     <DeviceRegistrationDialog
+      v-if="createDialogVisible"
       :visible="createDialogVisible" :creating="creating" :form="createForm"
       :old-people="oldPeople" :created-device="createdDevice"
       @close="closeCreateDialog" @create="createDevice" @copy="copy"
     />
     <DeviceBindingDialog
+      v-if="bindCodeDialogVisible"
       :visible="bindCodeDialogVisible" :current-device="currentDevice"
       :old-people="oldPeople" v-model:bind-old-id="bindOldId"
       v-model:bind-expire-days="bindExpireDays"
@@ -45,13 +47,15 @@
 </template>
 
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
 import { useCollectionLayout } from '../composables/useCollectionLayout'
 import { useDevices } from '../composables/useDevices'
-import DeviceRegistrationDialog from '../components/DeviceRegistrationDialog.vue'
-import DeviceBindingDialog from '../components/DeviceBindingDialog.vue'
-import DeviceAlertDialog from '../components/DeviceAlertDialog.vue'
-import DeviceAlertWorkbench from '../components/DeviceAlertWorkbench.vue'
+
+const DeviceRegistrationDialog = defineAsyncComponent(() => import('../components/DeviceRegistrationDialog.vue'))
+const DeviceBindingDialog = defineAsyncComponent(() => import('../components/DeviceBindingDialog.vue'))
+const DeviceAlertDialog = defineAsyncComponent(() => import('../components/DeviceAlertDialog.vue'))
+const DeviceAlertWorkbench = defineAsyncComponent(() => import('../components/DeviceAlertWorkbench.vue'))
 
 const mobileLayout = useCollectionLayout()
 const {
