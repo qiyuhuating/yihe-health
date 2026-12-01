@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import CareInbox from '@/components/CareInbox.vue'
 import store from '@/store'
 
+vi.mock('/static/img/care-courtyard-illustration.webp', () => ({ default: '/static/img/care-courtyard-illustration.webp' }))
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('axios', async (importOriginal) => ({ ...await importOriginal<typeof import('axios')>(), default: { post } }))
 const Pagination = defineComponent({ name: 'Pagination', emits: ['current-change'], template: '<nav />' })
@@ -31,6 +32,26 @@ describe('care task read scheduling', () => {
     expect(view.text()).toContain('新求助')
     expect(view.text()).not.toContain('旧任务')
     view.unmount()
+  })
+
+  it('supersedes a pre-change read without waiting for its response', async () => {
+    let complete!: (value: ReturnType<typeof fixture>) => void
+    post.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+      .mockResolvedValueOnce(fixture('最新任务'))
+    const view = mountInbox()
+    try {
+      await flushPromises()
+      const signal = post.mock.calls[0]?.[2]?.signal as AbortSignal
+      expect(signal.aborted).toBe(false)
+      store.notifyAlertsChanged()
+      await flushPromises()
+      expect(signal.aborted).toBe(true)
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(view.text()).toContain('最新任务')
+      complete(fixture('过期任务'))
+      await flushPromises()
+      expect(view.text()).not.toContain('过期任务')
+    } finally { view.unmount() }
   })
 
   it('refreshes tasks on tab visibility restoration and unregisters the listener', async () => {

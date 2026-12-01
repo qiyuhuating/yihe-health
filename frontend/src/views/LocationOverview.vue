@@ -10,6 +10,8 @@
           <el-input id="search-position"
             placeholder="按长者姓名查找"
             v-model="searchText"
+            clearable
+            @clear="loadLocationRecords()"
             class="input-with-select">
             <template #append><el-button aria-label="查询长者姓名"
               
@@ -18,15 +20,15 @@
           </el-input>
         </div>
         
-				<el-badge :value="num" class="item">
-				  <el-button size="small">紧急告警</el-button>
+				<el-badge :value="num" :hidden="num === 0" class="item">
+				  <el-button size="small" :type="num > 0 ? 'danger' : 'default'" :plain="!onlyAlerts" @click="toggleOnlyAlerts">{{ onlyAlerts ? '显示本页全部记录' : '只看本页紧急告警' }}</el-button>
 				</el-badge>
 				
       </form>
     </div>
 
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon></el-alert>
-    <el-table v-if="!mobileLayout" class="adaptive-record-table" v-loading="isLoading" :data="positionList"
+    <el-table v-if="!mobileLayout" class="adaptive-record-table" v-loading="isLoading" :data="displayedPositions"
     style="width: 100%" border>
     <template #empty><div  class="position-empty">{{ loadError ? '位置记录暂时无法加载' : '暂无位置记录' }}</div></template>
 
@@ -56,7 +58,7 @@
       	</template>
       </el-table-column>
     </el-table>
-    <record-cards v-if="mobileLayout" :records="positionList" :fields='[{"key":"sex","label":"性别"},{"key":"status","label":"告警状态","state":"fall"},{"key":"lng","label":"经度"},{"key":"lat","label":"纬度"}]' label="位置与告警记录" title-key="name" key-field="oldId" time-key="beTime">
+    <record-cards v-if="mobileLayout" :records="displayedPositions" :fields='[{"key":"sex","label":"性别"},{"key":"status","label":"告警状态","state":"fall"},{"key":"lng","label":"经度"},{"key":"lat","label":"纬度"}]' label="位置与告警记录" title-key="name" key-field="oldId" time-key="beTime">
       <template #actions="scope"  ><span class="position-context">{{ describePositionContext(scope.row) }}</span><el-button v-if="scope.row.status==1" size="small" plain type="danger" :icon="WarningFilled"
                        @click="showFallReason(scope.row)">告警记录与处理</el-button>
 <el-button v-if="scope.row.status==1" size="small" plain type="primary" :icon="Check"
@@ -66,7 +68,7 @@
       		</el-button></template>
     </record-cards>
     
-    <div style="margin-top: 10px;text-align: center">
+    <div class="care-pagination-bar">
       <el-pagination layout="total, sizes, prev, pager, next, jumper"
         @size-change="handleSizeChange"
         @current-change="changePage"
@@ -81,17 +83,18 @@
 
 <script setup lang="ts">
 import { Check, Search, WarningFilled } from '@element-plus/icons-vue'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
 import { api, accepted, type Envelope } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import store from '@/store'
-import PositionMap from '@/components/PositionMap.vue'
 import RecordCards from '@/components/RecordCards.vue'
 import { describePositionContext } from '../utils/positionContext'
 import { positionAlertMessage, type PositionAlarm } from './positionAlertMessage'
+
+const PositionMap = defineAsyncComponent(() => import('@/components/PositionMap.vue'))
 
 interface PositionRow extends PositionAlarm {
   oldId: number | string
@@ -115,7 +118,22 @@ const {
   failure: '位置数据暂时无法加载，请检查服务连接后重试。'
 })
 const selectedLocation = ref<PositionRow | null>(null)
+const onlyAlerts = ref(false)
 const num = computed(() => positionList.value.filter(row => row.status === 1 || row.status === '1').length)
+const displayedPositions = computed(() => onlyAlerts.value
+  ? positionList.value.filter(row => row.status === 1 || row.status === '1')
+  : positionList.value)
+function toggleOnlyAlerts() {
+  if (onlyAlerts.value) {
+    onlyAlerts.value = false
+    return
+  }
+  if (num.value === 0) {
+    ElMessage({ type: 'info', message: '本页暂无紧急告警' })
+    return
+  }
+  onlyAlerts.value = true
+}
 
 watch(() => store.state.alertRevision, () => { void loadLocationRecords(true) })
 watch(positionList, rows => {
@@ -151,7 +169,7 @@ function showRoleDialog(row: PositionRow) {
 </script>
 
 <style scoped>
-  .position-context { display: block; width: 100%; line-height: 1.6; font-size: 12px; }
-  .position-empty, .unknown-state { color: #71808c; }
+  .position-context { display: block; width: 100%; line-height: 1.6; font-size: 13px; color: var(--care-text-secondary); }
+  .position-empty, .unknown-state { color: var(--care-text-muted); }
 
 </style>

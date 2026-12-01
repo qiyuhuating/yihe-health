@@ -38,11 +38,21 @@ Yihe combines resident records, wearable readings, location alerts, and care tas
 | Locations and alerts | Review device-reported positions, SOS events, and alerts without confusing historical locations with live tracking |
 | Care coordination | Claim and document alert-response tasks, escalate outstanding cases, and have an authorized second supervisor review interventions |
 | Notices | Publish announcements and moderate comments with administrator and family visibility controls |
-| Desktop accessibility | Adjust text size, use keyboard navigation and fullscreen, and configure display and map preferences |
+| Desktop accessibility | Adjust text size and contrast, use keyboard navigation and fullscreen, configure map preferences, and retry failed health-record requests without mistaking failures for empty data; administrators manage two-factor authentication in the header settings |
+| Network risk controls | Retain per-IP and account failure budgets; add independent IPv6 network budgets for login and invitation failures without treating a single failure on a shared network as abuse |
+| Authentication resource protection | Independently bound login and session requests, serialize concurrent attempts for the same account within each process, rate-limit anonymous session creation, and return 429 with retry guidance on overload |
 
 **Typical workflow:** create a resident record → link family members → bind a watch → receive data → handle an alert task → obtain independent review. Families see only their linked residents; server-side permissions govern staff operations.
 
 **Operational limits:** missing readings are not evidence of normal health. A notification gateway accepting a request does not prove message delivery or that staff responded. Unattended SOS handling needs an independent, always-on service, reliable notification channels, and staffed procedures.
+
+The family overview keeps confirmed health samples visible during a pending refresh and explicitly labels them as previously retrieved records.
+
+Daily statistics refresh on demand: querying a stale day returns a pending status until background recomputation finishes. Unrequested historical days are not continuously recomputed.
+
+Automatic watch sync combines pending and fresh samples into one upload when queue capacity permits, preserving record IDs and durable acknowledgements.
+
+Consecutive successful monitoring cycles reuse a recent binding hint and submit signed uploads for authoritative server validation. Empty cycles, failures and expired hints require login.
 
 ## First-time setup
 
@@ -68,7 +78,9 @@ Yihe combines resident records, wearable readings, location alerts, and care tas
 
 The interface may open when MySQL is unreachable, but login and data writes require a ready database. Backups must include stored image/health data, BLOB columns, and recoverable encryption keys. Migrating from an earlier PostgreSQL/S3 deployment requires stopping writers, backing up, and following the [MySQL-only migration guide](docs/MYSQL_ONLY_MIGRATION.md); the application does not migrate data automatically.
 
-Set `MYSQL_STATISTICS_MAX_CONNS` (0–64, default 0) to enable a dedicated health statistics pool on the same MySQL primary. Budget 20 business connections, one liveness connection, and the configured statistics connections per instance.
+Set `MYSQL_STATISTICS_MAX_CONNS` (0–64, default 0) to enable a dedicated health statistics pool on the same MySQL primary. Budget `MYSQL_MAX_OPEN_CONNS` (1–64, default 20) business connections, one liveness connection, the configured statistics connections, and `MYSQL_SOS_MAX_CONNS` (0–8, default 0) reserved SOS connections per instance. Each service instance admits at most eight concurrent health uploads and eight waiting requests outside the connection pool for up to 200 ms. Overload returns HTTP 503 with Retry-After; clients must retain unacknowledged records. Compose accepts `MYSQL_REDO_LOG_CAPACITY` (default 1 GiB); evaluate 4 GiB against storage and recovery requirements for sustained writes, without relaxing synchronous durability.
+
+Health uploads are admitted serially per device, with eight active slots and eight waiting slots per service instance. Optional YIHE_SOS_PRIORITY=1 pauses new uploads from the authenticated SOS device and temporarily reduces the global upload budget to six. Waiting does not hold a SQL connection. It defaults to off; enable only after validating local workload latency.
 
 ### Always-on deployments and local Compose
 
@@ -76,9 +88,9 @@ The desktop starts a local Go child process and stops it when the window closes.
 
 For a local complete stack, install Docker Compose and Python 3, then run from the repository root:
 
-```powershell
-python scripts/start-platform.py
-python scripts/bootstrap-admin.py
+```bash
+python3 scripts/start-platform.py
+python3 scripts/bootstrap-admin.py
 ```
 
 The stack starts MySQL 8.4, the Go API, Nginx, and monitoring. By default, the workspace is `http://127.0.0.1:8080` and Prometheus is `http://127.0.0.1:9090`, both bound to loopback. Back up `deploy/secrets/`, `deploy/platform.env`, and the MySQL volume. Do not expose this local configuration directly to the public internet.
@@ -104,11 +116,18 @@ MySQL 8.4 is the **only production application database** for resident data, ses
 
 ## Development
 
-The active default branch is `main`. Building the Windows desktop requires **PowerShell 7, Node.js (`^20.19.0 || >=22.12.0`), Go 1.27.4, and Rust 1.100.0 or newer**, plus MSVC C++ Build Tools and the Windows SDK. See [Windows build setup](docs/BUILD.md).
+The active default branch is `main`. Use Bash on Linux VPS hosts and Windows WSL (including Codex). General development requires Node.js 26.x and Go 1.27.4; Rust modules require Rust 1.100.0 or newer. On WSL, keep the checkout in the Linux filesystem (for example, `~/projects`) rather than installing large dependency trees under `/mnt/c`.
+
+```bash
+mkdir -p ~/projects
+cd ~/projects
+git clone https://github.com/qiyuhuating/yihe-health.git
+cd yihe-health
+```
+
+Native Windows Tauri/NSIS packaging still requires PowerShell 7, MSVC C++ Build Tools and the Windows SDK on Windows. See [build setup](docs/BUILD.md). Run from the root of a native Windows checkout:
 
 ```powershell
-git clone https://github.com/qiyuhuating/yihe-health.git
-Set-Location yihe-health
 ./desktop/validate-version.ps1
 ./desktop/build.ps1
 ```
@@ -117,19 +136,12 @@ Main directories: `frontend/` (Vue UI), `backend/` (Go API and MySQL migrations)
 
 Useful change-scoped checks:
 
-```powershell
-Push-Location backend
-go test -count=1 ./...
-go vet ./...
-Pop-Location
-
-Push-Location frontend
-npm ci
-npm run typecheck
-npm test
-npm run build
-Pop-Location
+```bash
+(cd backend && go test -count=1 ./... && go vet ./...)
+(cd frontend && npm ci && npm run typecheck && npm test && npm run build)
 ```
+
+Production frontend builds generate Brotli-11 `.br` files for compressible text assets. The Go static server serves them to Brotli-capable clients while retaining the original assets and gzip fallback. This slightly increases the build artifact size.
 
 Database integration and race tests need a **disposable test database** configured through `TEST_MYSQL_DSN`; some tests skip without it. Native HarmonyOS builds, real watches, SMS gateways, production migrations, and long-running availability require independent verification. See the [testing guide](docs/TESTING.md).
 

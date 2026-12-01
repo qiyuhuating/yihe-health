@@ -1,5 +1,5 @@
 <template>
-  <div class="roles">
+  <div class="roles" :aria-busy="isLoading">
 
     <div class="sys-research">
       <form class="row-search" role="search" @submit.prevent="searchStep()">
@@ -9,6 +9,7 @@
           <el-input id="search-step"
             placeholder="按长者姓名查找"
             v-model="searchText"
+            clearable
             class="input-with-select">
             <template #append><el-button aria-label="查询长者姓名"
 
@@ -21,7 +22,10 @@
       </form>
     </div>
 
-    <el-table v-if="!mobileLayout" class="adaptive-record-table" :data="stepList"
+    <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon></el-alert>
+    <el-button v-if="loadError" link @click="searchStep(true)">重新加载</el-button>
+
+    <el-table v-if="!mobileLayout" v-loading="isLoading" class="adaptive-record-table" :data="stepList"
     style="width: 100%" border>
     <template #empty><div  class="care-empty-state"><strong>暂无活动数据</strong><span>手表上报的步数与睡眠记录会显示在这里。</span></div></template>
 
@@ -52,7 +56,7 @@
           </el-button></template>
     </record-cards>
 
-    <div style="margin-top: 10px;text-align: center">
+    <div class="care-pagination-bar">
       <el-pagination layout="total, sizes, prev, pager, next, jumper"
         @size-change="handleSizeChange"
         @current-change="changePage"
@@ -63,7 +67,8 @@
 
     <el-dialog title="睡眠记录详情" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts">
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert>
-      <div v-loading="chartLoading" class="record-chart-content"><div class="record-chart trend-chart" ref="primaryChartElement"></div></div>
+      <el-button v-if="chartError && lastChartRow" link @click="showRoleDialog(lastChartRow)">重新加载详情</el-button>
+      <div v-loading="chartLoading" class="record-chart-content"><div v-show="!chartError" class="record-chart trend-chart" ref="primaryChartElement"></div></div>
       <template #footer><div  class="dialog-footer"><el-button type="primary" @click="detailsVisible = false">关闭详情</el-button></div></template>
     </el-dialog>
   </div>
@@ -93,7 +98,7 @@ interface ActivityRecord {
   name: string
 }
 const {
-  records: stepList, total,
+  records: stepList, isLoading, loadError, total,
   pageSize, currentPage, load: searchStep,
   handleSizeChange, changePage
 } = usePagedRecords<ActivityRecord>({
@@ -101,6 +106,7 @@ const {
   responseKey: 'activityRecords',
   buildQuery: () => ({ name: searchText.value, timeFirst: '', timeLast: '' })
 })
+const lastChartRow = ref<ActivityRecord | null>(null)
 async function getCount() {
   try {
     const { data } = await requestClient.post<{ sleep: number | string }>('api/v1/activity/alerts/device-counts', {})
@@ -110,6 +116,7 @@ async function getCount() {
   }
 }
 function showRoleDialog(row: ActivityRecord) {
+  lastChartRow.value = row
   return showRecordDetails('activity', row.oldId, row.name)
 }
 onMounted(() => { void getCount() })

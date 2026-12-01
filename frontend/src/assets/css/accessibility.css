@@ -11,6 +11,11 @@
   border: 0 !important;
 }
 
+:focus-visible {
+  outline: var(--care-focus-width) solid var(--care-focus-color);
+  outline-offset: var(--care-focus-offset);
+}
+
 #app :is(.care-app, .auth-page, .register-page) :where(
   button,
   a[href],
@@ -36,6 +41,20 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html[data-care-input="pointer"] :is(button, .el-button, .info-tile):active,
+  html[data-care-input="pointer"] .dialog-fade-enter-from .el-dialog,
+  html[data-care-input="pointer"] .el-popper:is(.el-zoom-in-top-enter-from, .el-zoom-in-top-leave-to) {
+    transform: none !important;
+  }
+}
+
+html.reduce-motion[data-care-input="pointer"] :is(button, .el-button, .info-tile):active,
+html.reduce-motion[data-care-input="pointer"] .dialog-fade-enter-from .el-dialog,
+html.reduce-motion[data-care-input="pointer"] .el-popper:is(.el-zoom-in-top-enter-from, .el-zoom-in-top-leave-to) {
+  transform: none !important;
+}
+
 /* Element Plus input groups expose their own outer focus ring. Avoid a
    second ring inside the compound search control while preserving keyboard
    focus visibility on the group. Standalone fields remain unaffected. */
@@ -50,4 +69,30 @@ html.reduce-motion body *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: var(--care-focus-width) solid Highlight;
+    outline-offset: var(--care-focus-offset);
+  }
+
+  #app .el-button,
+  #app .el-input__wrapper,
+  #app .el-select__wrapper,
+  #app .el-textarea__inner,
+  #app .el-input-group,
+  #app .el-dialog,
+  #app .roles,
+  #app .collection-panel,
+  #app .collection-metrics article,
+  #app .family-record-card {
+    border: 1px solid ButtonBorder;
+  }
+
+  #app .el-button--primary,
+  #app .el-switch.is-checked .el-switch__core,
+  #app .el-radio__input.is-checked .el-radio__inner {
+    forced-color-adjust: auto;
+  }
 }

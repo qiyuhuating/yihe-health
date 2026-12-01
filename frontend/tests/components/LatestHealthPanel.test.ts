@@ -59,6 +59,20 @@ it('labels native sensor timestamps as application observations rather than devi
   } finally { view.unmount() }
 })
 
+it('coalesces repeated refreshes while the same read is in flight', async () => {
+  const post = vi.spyOn(axios, 'post').mockReturnValue(new Promise(() => {}))
+  const view = mountPanel()
+  try {
+    await flushPromises()
+    const signal = post.mock.calls[0][2]?.signal
+    await view.get('button').trigger('click')
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(signal?.aborted).toBe(false)
+  } finally { view.unmount() }
+})
+
 it('cancels an unfinished read on leaving the page', async () => {
   const post = vi.spyOn(axios, 'post').mockReturnValue(new Promise(() => {}))
   const view = mountPanel()
@@ -66,4 +80,29 @@ it('cancels an unfinished read on leaving the page', async () => {
   const signal = post.mock.calls[0][2]?.signal
   view.unmount()
   expect(signal?.aborted).toBe(true)
+})
+
+it('keeps confirmed health cards mounted while a refresh is pending', async () => {
+  const initial = { sampleId: 'a', deviceId: 1, bindingVersion: 3, sample }
+  const updated = { ...initial, sample: { ...sample, value: 25 } }
+  let complete!: (value: unknown) => void
+  const next = new Promise(resolve => { complete = resolve })
+  vi.spyOn(axios, 'post')
+    .mockResolvedValueOnce({ data: { returnCode: '1111', items: [initial] } })
+    .mockImplementationOnce(() => next as ReturnType<typeof axios.post>)
+  const view = mountPanel()
+  try {
+    await flushPromises()
+    const card = view.get('.latest-list li').element
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(view.get('.latest-health').attributes('aria-busy')).toBe('true')
+    expect(view.get('.latest-list li').element).toBe(card)
+    expect(view.get('.latest-value').text()).toBe('0 步')
+    complete({ data: { returnCode: '1111', items: [updated] } })
+    await flushPromises()
+    expect(view.get('.latest-list li').element).toBe(card)
+    expect(view.get('.latest-value').text()).toBe('25 步')
+    expect(view.get('.latest-health').attributes('aria-busy')).toBe('false')
+  } finally { view.unmount() }
 })

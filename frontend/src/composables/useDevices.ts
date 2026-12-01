@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
+import { markRaw, onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { accepted, api, type Envelope } from '../api/client'
@@ -59,7 +59,7 @@ export function useDevices() {
         const after = counts[id]
         return !before || before.personCount !== after.personCount ||
           before.rateCount !== after.rateCount || before.preCount !== after.preCount
-      })) state.alertCounts = counts
+      })) state.alertCounts = markRaw(counts)
       const totals = {
         personTotal: data.personTotal ?? 0, rateTotal: data.rateTotal ?? 0,
         preTotal: data.preTotal ?? 0, total: data.total
@@ -125,7 +125,7 @@ export function useDevices() {
               return
             }
           }
-          if (!sameDeviceRows(state.deviceList, data.devices)) state.deviceList = data.devices
+          if (!sameDeviceRows(state.deviceList, data.devices)) state.deviceList = markRaw(data.devices)
           displayedQuery = queryKey
           state.deviceLoadError = ''
           state.deviceTotal = data.total ?? data.devices.length
@@ -255,7 +255,7 @@ export function useDevices() {
   async function loadOldPeople() {
     try {
       const { data } = await api.post<{ oldPeople: ResidentRecord[] }>('/api/v1/inviteCode/oldPersonList', {})
-      if (!disposed) state.oldPeople = Array.isArray(data.oldPeople) ? data.oldPeople : []
+      if (!disposed) state.oldPeople = markRaw(Array.isArray(data.oldPeople) ? data.oldPeople : [])
     } catch (error) {
       if (!disposed) ElMessage({ type: 'error', message: readErrorMessage(error, '读取老人列表失败') })
     }

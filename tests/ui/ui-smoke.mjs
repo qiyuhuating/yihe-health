@@ -3,7 +3,11 @@ import path from 'node:path'
 
 const [targetUrl, widthRaw, heightRaw, outputPath, mode = 'normal'] = process.argv.slice(2)
 if (!targetUrl || !widthRaw || !heightRaw || !outputPath) {
-  console.error('Usage: node tests/ui/ui-smoke.mjs <url> <width> <height> <screenshot> [normal|large-text]')
+  console.error('Usage: node tests/ui/ui-smoke.mjs <url> <width> <height> <screenshot> [normal|large-text|high-contrast]')
+  process.exit(2)
+}
+if (!['normal', 'large-text', 'high-contrast'].includes(mode)) {
+  console.error(`Unsupported mode: ${mode}. Expected normal, large-text, or high-contrast.`)
   process.exit(2)
 }
 
@@ -164,6 +168,18 @@ async function auditTargetSizes (client) {
   return result.result?.value || []
 }
 
+async function auditHorizontalOverflow (client) {
+  const result = await client.send('Runtime.evaluate', {
+    expression: '(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }))()',
+    returnByValue: true
+  })
+  const metrics = result.result?.value || { scrollWidth: 0, innerWidth: 0 }
+  return {
+    ...metrics,
+    overflows: metrics.scrollWidth > metrics.innerWidth
+  }
+}
+
 async function main () {
   await waitForChrome()
   const target = await openTarget()
@@ -182,9 +198,10 @@ async function main () {
     await client.send('Page.navigate', { url: targetUrl })
     await waitForDocument(client)
 
-    if (mode === 'large-text') {
+    if (mode === 'large-text' || mode === 'high-contrast') {
+      const storageKey = mode === 'large-text' ? 'large_text' : 'high_contrast'
       await client.send('Runtime.evaluate', {
-        expression: 'localStorage.setItem("large_text", "true")'
+        expression: `localStorage.setItem(${JSON.stringify(storageKey)}, "true")`
       })
       await client.send('Page.reload', { ignoreCache: true })
       await waitForDocument(client)
@@ -201,6 +218,7 @@ async function main () {
     const tree = await client.send('Accessibility.getFullAXTree')
     const accessibleNameViolations = auditAccessibilityTree(tree)
     const undersizedTargets = await auditTargetSizes(client)
+    const horizontalOverflow = await auditHorizontalOverflow(client)
 
     const screenshot = await client.send('Page.captureScreenshot', {
       format: 'png',
@@ -216,14 +234,18 @@ async function main () {
       mode,
       screenshot: outputPath,
       accessibleNameViolations,
-      undersizedTargets
+      undersizedTargets,
+      horizontalOverflow
     }, null, 2))
 
-    if (accessibleNameViolations.length || undersizedTargets.length) {
+    if (accessibleNameViolations.length || undersizedTargets.length || horizontalOverflow.overflows) {
       process.exitCode = 1
     }
   } finally {
     socket.close()
+    if (target?.id) {
+      await fetch(`${endpoint}/json/close/${encodeURIComponent(target.id)}`).catch(() => {})
+    }
   }
 }
 
