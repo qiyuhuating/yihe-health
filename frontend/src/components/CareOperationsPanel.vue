@@ -37,7 +37,7 @@
       </div>
       <el-button link :aria-expanded="showAudit" @click="showAudit = !showAudit; ifAudit()">查看敏感数据访问审计</el-button>
       <ol v-if="showAudit" class="care-access-list">
-        <li v-for="entry in accesses" :key="`${entry.at}:${entry.actorId}:${entry.resource}`">
+        <li v-for="(entry,index) in accesses" :key="index">
           {{ entry.actorId }} · {{ entry.resource }} · {{ new Date(entry.at).toLocaleString('zh-CN') }}
         </li>
       </ol>
@@ -50,7 +50,7 @@
     </header>
     <p v-if="error" role="alert" class="care-error">{{ error }}</p>
     <ol class="care-access-list">
-      <li v-for="entry in accesses" :key="`${entry.at}:${entry.actorId}:${entry.resource}`">
+      <li v-for="(entry,index) in accesses" :key="index">
         {{ entry.actorId }} · {{ entry.resource }} · {{ new Date(entry.at).toLocaleString('zh-CN') }}
       </li>
     </ol>

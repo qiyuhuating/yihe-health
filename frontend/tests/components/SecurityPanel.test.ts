@@ -3,9 +3,11 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import SecurityPanel from '@/components/SecurityPanel.vue'
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/api/client', () => ({ api: { post }, accepted: (data: { returnCode: string }) => { if (data.returnCode !== '1111') throw new Error('rejected') } }))
+const invalidateSession = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ invalidateSession }))
 const RouterLink = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 describe('two-factor setup', () => {
-  beforeEach(() => { post.mockReset() })
+  beforeEach(() => { post.mockReset(); invalidateSession.mockReset() })
   it('shows a pending secret, then displays recovery codes only after confirmation', async () => {
     post.mockResolvedValueOnce({ data: { returnCode: '1111', secret: 'MANUALTESTSEED' } }).mockResolvedValueOnce({ data: { returnCode: '1111', recoveryCodes: ['one-use-code'], reloginRequired: true } })
     const view = mount(SecurityPanel, { global: { stubs: { RouterLink } } })
@@ -18,6 +20,9 @@ describe('two-factor setup', () => {
     await confirm.trigger('click'); await flushPromises()
     expect((view.get('#security-recovery').element as HTMLTextAreaElement).value).toBe('one-use-code')
     expect(view.find('#security-password').exists()).toBe(false)
+    expect(invalidateSession).not.toHaveBeenCalled()
+    await view.get('a').trigger('click')
+    expect(invalidateSession).toHaveBeenCalledOnce()
     expect(view.find('#security-secret').exists()).toBe(false)
     view.unmount()
   })

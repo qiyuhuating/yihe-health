@@ -25,12 +25,13 @@
         <label for="security-recovery">一次性恢复码（请现在保存）</label>
         <textarea id="security-recovery" :value="recoveryCodes.join('\n')" rows="8" readonly autocomplete="off" />
       </template>
-      <router-link to="/sign-in">保存后重新登录</router-link>
+      <router-link to="/sign-in" @click="invalidateSession()">保存后重新登录</router-link>
     </template>
   </section>
 </template>
 <script setup lang="ts">
 import { apiErrorMessage } from '../api/httpContract'
+import { invalidateSession } from '../auth'
 import { ref, onBeforeUnmount } from 'vue'
 import { api, accepted, type Envelope } from '../api/client'
 const password = ref(''), otp = ref(''), secret = ref(''), error = ref('')
