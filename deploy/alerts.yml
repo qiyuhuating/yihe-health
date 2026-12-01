@@ -98,3 +98,51 @@ groups:
         annotations:
           summary: "SOS gateway dispatch enabled but trusted delivery receipts cannot be validated"
           description: "The gateway may accept messages but the system cannot confirm delivery. Repair the receipt secret and use human fallback."
+      - alert: YiheAPIHigh5xxRate
+        expr: (sum by(job,instance)(rate(yihe_http_requests_total{route=~".*/api/v1/.*",status=~"5.."}[5m])) / clamp_min(sum by(job,instance)(rate(yihe_http_requests_total{route=~".*/api/v1/.*"}[5m])), 1e-6)) > 0.05 and on(job,instance) (sum by(job,instance)(increase(yihe_http_requests_total{route=~".*/api/v1/.*",status=~"5.."}[5m])) >= 5)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Yihe API 5xx error rate exceeds 5%"
+          description: "More than 5% of API requests are returning 5xx responses (at least 5 errors in 5m). Inspect application logs and database health."
+      - alert: YiheSOSHighLatency
+        expr: histogram_quantile(0.95, sum by(job,instance,le)(rate(yihe_http_duration_seconds_bucket{route=~".*/api/v1/device/sos"}[5m]))) > 2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SOS endpoint p95 latency exceeds 2s"
+          description: "Device SOS ingestion p95 latency is above 2 seconds. Check MySQL lock contention, connection pool saturation, and SOS admission."
+      - alert: YiheHealthWriteAdmissionSaturated
+        expr: increase(yihe_health_write_admission_rejections_total[5m]) >= 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Health batch writes are being shed with 503"
+          description: "Health write admission control rejected at least 10 requests in 5m. Devices will retry; inspect MySQL write latency and pool saturation."
+      - alert: YiheMySQLPoolSaturated
+        expr: (yihe_mysql_pool_max_open_connections > 0) and on(job,instance) ((yihe_mysql_pool_in_use / yihe_mysql_pool_max_open_connections) >= 0.85)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL connection pool utilization is at or above 85%"
+          description: "Most configured MySQL connections are in use. Check slow queries, long transactions, and MYSQL_MAX_OPEN_CONNS."
+      - alert: YiheCapabilityWorkerStale
+        expr: time() - yihe_capability_heartbeat_timestamp_seconds > 60
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Capability worker heartbeat is stale"
+          description: "Rule evaluation, daily metric refresh, and watch command timeout/retry maintenance have stalled."
+      - alert: YiheNotificationOutboxBacklogHigh
+        expr: yihe_outbox_backlog > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Notification outbox backlog is elevated"
+          description: "Pending/failed/sending items in the outbox exceed 50 for 5m. Inspect dispatcher health and downstream webhook availability."
