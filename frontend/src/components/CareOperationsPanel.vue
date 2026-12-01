@@ -195,9 +195,12 @@ async function ifAudit() {
 }
 
 onMounted(() => {
-  if (isSupervisor.value) void refresh()
-  else if (canAudit.value) void ifAudit()
-  stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  if (isSupervisor.value) {
+    void refresh()
+    stopPolling = startVisiblePolling(() => { void refresh() }, 15_000)
+  } else if (canAudit.value) {
+    void ifAudit()
+  }
 })
 onBeforeUnmount(() => {
   disposed = true

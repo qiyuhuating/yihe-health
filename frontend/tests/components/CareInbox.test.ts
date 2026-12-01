@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import CareInbox from '@/components/CareInbox.vue'
 import store from '@/store'
 
+vi.mock('/static/img/care-courtyard-illustration.webp', () => ({ default: '/static/img/care-courtyard-illustration.webp' }))
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('axios', async (importOriginal) => ({ ...await importOriginal<typeof import('axios')>(), default: { post } }))
 const Pagination = defineComponent({ name: 'Pagination', emits: ['current-change'], template: '<nav />' })

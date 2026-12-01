@@ -22,7 +22,7 @@
       @load="finishMapLoad($event, false)" @error="finishMapLoad($event, true)"
       title="高德地图 · 设备最近上报位置" loading="eager" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"
       allowfullscreen></iframe>
-    <div v-show="!online" ref="canvas" class="position-map-canvas" :class="{ 'has-location': valid }" role="region" aria-label="离线位置标记"></div>
+    <div v-show="!online" ref="canvas" class="position-map-canvas" :class="{ 'has-location': valid }" :inert="!valid" role="region" aria-label="离线位置标记"></div>
     <p v-if="valid" class="position-map-note">{{ describePositionContext(selection ?? {}) }}</p>
     <p class="position-map-note" role="status">{{ message }}</p>
   </section>
