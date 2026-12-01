@@ -3,10 +3,13 @@
   --care-brand-dark: #183e33;
   --care-primary: #235442;
   --care-primary-hover: #1b4335;
+  --care-primary-dark: var(--care-brand-dark);
   --care-heading: #213c32;
   --care-text: #263632;
+  --care-ink: var(--care-text);
   --care-text-secondary: #3f5247;
   --care-text-muted: #53645c;
+  --care-muted: var(--care-text-muted);
 
   /* Semantic status */
   --care-danger: #a4262c;
@@ -30,9 +33,11 @@
 
   /* Borders */
   --care-border: #dfe5d8;
+  --care-line: var(--care-border);
   --care-border-soft: #e4eadd;
   --care-border-subtle: #e8ece3;
   --care-control-border: #81917b;
+  --care-control-line: var(--care-control-border);
   --care-neutral-border: #cdd8c8;
   --care-success-border: #c1d4b6;
   --care-danger-border: #e8c3bd;
@@ -51,6 +56,7 @@
   /* Elevation */
   --care-primary-soft: rgba(35, 84, 66, 0.08);
   --care-shadow-sm: 0 1px 2px rgba(24, 62, 51, 0.05);
+  --care-shadow: var(--care-shadow-sm);
   --care-shadow-card: 0 6px 24px rgba(24, 62, 51, 0.06), 0 1px 3px rgba(24, 62, 51, 0.04);
   --care-shadow-hover: 0 10px 28px rgba(24, 62, 51, 0.09), 0 2px 6px rgba(24, 62, 51, 0.05);
   --care-shadow-dialog: 0 24px 64px rgba(16, 43, 34, 0.18), 0 4px 16px rgba(16, 43, 34, 0.08);
@@ -81,6 +87,35 @@
   --care-focus-width: 3px;
   --care-focus-offset: 3px;
   --care-focus-color: #235442;
+
+  /* Element Plus theme token bridge */
+  --el-color-primary: var(--care-primary);
+  --el-color-primary-dark-2: var(--care-brand-dark);
+  --el-color-primary-light-3: var(--care-primary);
+  --el-color-primary-light-5: var(--care-control-border);
+  --el-color-primary-light-7: var(--care-success-border);
+  --el-color-primary-light-8: var(--care-success-border);
+  --el-color-primary-light-9: var(--care-success-bg);
+  --el-color-success: var(--care-primary);
+  --el-color-success-light-9: var(--care-success-bg);
+  --el-color-danger: var(--care-danger);
+  --el-color-danger-light-9: var(--care-danger-bg);
+  --el-color-warning: var(--care-warning);
+  --el-color-warning-light-9: var(--care-warning-bg);
+  --el-color-info: var(--care-text-muted);
+  --el-color-info-light-9: var(--care-neutral-bg);
+  --el-text-color-primary: var(--care-text);
+  --el-text-color-regular: var(--care-text-secondary);
+  --el-text-color-secondary: var(--care-text-muted);
+  --el-text-color-placeholder: var(--care-text-muted);
+  --el-border-color: var(--care-border);
+  --el-border-color-light: var(--care-border-soft);
+  --el-border-color-lighter: var(--care-border-subtle);
+  --el-bg-color: var(--care-surface);
+  --el-fill-color-light: var(--care-surface-muted);
+  --el-fill-color-blank: var(--care-surface);
+  --el-font-family: var(--care-font-family);
+  --el-border-radius-base: var(--care-control-radius);
 }
 
 html.high-contrast {

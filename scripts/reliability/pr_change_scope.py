@@ -38,7 +38,7 @@ def classify(paths: list[str]) -> dict[str, bool]:
             continue
         if path.startswith("frontend/"):
             flags.update(fast_gate=True, frontend=True, codeql_js=True)
-            if path.startswith(("frontend/src/", "frontend/public/", "frontend/qa/")) or path.endswith((".json", ".ts", ".mjs", ".vue")):
+            if path.startswith(("frontend/src/", "frontend/public/", "frontend/qa/")) or path.endswith((".json", ".ts", ".mjs", ".vue", ".html")):
                 flags["ui"] = True
         elif path.startswith("backend/"):
             flags.update(fast_gate=True, backend=True, windows=True,

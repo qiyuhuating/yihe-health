@@ -26,7 +26,7 @@
     
     <el-table v-if="!mobileLayout" class="adaptive-record-table" :data="OldPersonList"
     style="width: 100%" border v-loading="isLoading">
-    <template #empty><div  class="care-empty-state"><strong>暂无生活信息</strong><span>设备上报的生活信息会显示在这里。</span></div></template>
+    <template #empty><div  class="care-empty-state"><strong>暂无生活信息</strong><span>长者档案中的病史、过敏与饮食偏好信息会显示在这里。</span></div></template>
 
       <el-table-column type="index" width="100" align="center"></el-table-column>
       <el-table-column prop="name" label="姓名" width="140" align="center"></el-table-column>

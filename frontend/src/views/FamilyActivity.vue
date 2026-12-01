@@ -26,7 +26,7 @@
       </el-table-column>
     </el-table>
     <section v-if="mobileLayout && stepList.length" class="family-record-cards" aria-label="活动和睡眠记录">
-      <article v-for="item in stepList" :key="item.oldId" class="family-record-card">
+      <article v-for="(item, index) in stepList" :key="`${item.oldId ?? ''}-${item.createTime ?? index}`" class="family-record-card">
         <h2>{{ item.name || '活动记录' }}</h2>
         <dl>
           <dt>今日步数</dt><dd>{{ item.step == null ? '暂无数据' : item.step + ' 步' }}</dd>
@@ -37,7 +37,7 @@
         <el-button type="primary" @click="showDetails(item)">查看睡眠详情</el-button>
       </article>
     </section>
-    <div v-else-if="mobileLayout" class="family-record-empty">{{ isLoading ? '正在加载活动记录…' : loadError || '暂时没有活动或睡眠记录。' }}</div>
+    <div v-else-if="mobileLayout && !loadError" class="family-record-empty">{{ isLoading ? '正在加载活动记录…' : '暂时没有活动或睡眠记录。' }}</div>
 
     <el-dialog :title="chartName ? chartName + '的睡眠详情' : '睡眠详情'" width="92%" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts">
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert><el-button v-if="chartError" link @click="showDetails({ name: chartName })">重新加载详情</el-button><div v-loading="chartLoading">
@@ -112,6 +112,7 @@ onBeforeUnmount(reads.dispose)
 
 <style scoped>
 
+  .family-record-card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
   .sleep-chart { width: 100%; max-width: 520px; height: 300px; margin: 0 auto; }
 
 </style>

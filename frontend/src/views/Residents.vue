@@ -25,26 +25,28 @@
       </form>
     </div>
     
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="老人添加"
       v-model="createDialogVisible"
+      width="92%" class="admin-record-dialog"
       @open="loadGuardianOptions"
       @close="resetCreateForm">
       <ResidentForm :draft="createForm" :rules="rules" ref="createFormRef" :options="guardianOptions" :customer-loading="guardianLoading" :customer-error="guardianError" @retry-guardians="loadGuardianOptions" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="createDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="createResident()">确 定</el-button>
+      <el-button :disabled="saving" @click="createDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="createResident()">确 定</el-button>
     </span></template>
     </el-dialog>
 
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="老人编辑"
       v-model="editDialogVisible"
+      width="92%" class="admin-record-dialog"
       @open="loadGuardianOptions">
       <ResidentForm editing :draft="editForm" :rules="rules" ref="editFormRef" :options="guardianOptions" :customer-loading="guardianLoading" :customer-error="guardianError" @retry-guardians="loadGuardianOptions" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="editDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="updateResident">确 定</el-button>
+      <el-button :disabled="saving" @click="editDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="updateResident">确 定</el-button>
     </span></template>
     </el-dialog>
 
@@ -108,7 +110,7 @@
 </template>
 <script setup lang="ts">
 import { Delete, Edit, Search } from '@element-plus/icons-vue'
-import { reactive, ref } from 'vue'
+import { defineAsyncComponent, reactive, ref } from 'vue'
 import { ElMessage, type FormItemRule } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
@@ -118,7 +120,8 @@ import { api as requestClient } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { downloadCsv } from '../utils/csv'
 import RecordCards from '@/components/RecordCards.vue'
-import ResidentForm from '@/components/records/ResidentForm.vue'
+
+const ResidentForm = defineAsyncComponent(() => import('@/components/records/ResidentForm.vue'))
 
 interface ResidentRecord extends Record<string, unknown> {
   oldId: string | number
@@ -149,6 +152,7 @@ const emptyResident = () => ({
 })
 const createDialogVisible = ref(false)
 const editDialogVisible = ref(false)
+const saving = ref(false)
 const createForm = reactive(emptyResident())
 const editForm = ref<ReturnType<typeof emptyResident> & { oldId: string | number; customerName: string; deviceId: string }>({ ...emptyResident(), oldId: '', customerName: '', deviceId: '' })
 const createFormRef = ref<InstanceType<typeof ResidentForm> | null>(null)
@@ -192,28 +196,42 @@ async function loadGuardianOptions() {
 }
 
 function createResident() {
-  createFormRef.value?.validate((valid: boolean) => {
-    if (!valid) return
-    void writeRecord('api/v1/residents/create', editableResident(createForm), '添加老人成功', async () => {
-      createDialogVisible.value = false
-      await loadResidents(true)
-    })
+  if (saving.value) return
+  createFormRef.value?.validate(async (valid: boolean) => {
+    if (!valid || saving.value) return
+    saving.value = true
+    try {
+      await writeRecord('api/v1/residents/create', editableResident(createForm), '添加老人成功', async () => {
+        createDialogVisible.value = false
+        await loadResidents(true)
+      })
+    } finally {
+      saving.value = false
+    }
   })
 }
 function updateResident() {
-  editFormRef.value?.validate((valid: boolean) => {
-    if (!valid) return
+  if (saving.value) return
+  editFormRef.value?.validate(async (valid: boolean) => {
+    if (!valid || saving.value) return
     const draft = editForm.value
-    void writeRecord('api/v1/residents/update', {
-      ...editableResident(draft), oldId: draft.oldId
-    }, '编辑老人信息成功', async () => {
-      editDialogVisible.value = false
-      await loadResidents(true)
-    })
+    saving.value = true
+    try {
+      await writeRecord('api/v1/residents/update', {
+        ...editableResident(draft), oldId: draft.oldId
+      }, '编辑老人信息成功', async () => {
+        editDialogVisible.value = false
+        await loadResidents(true)
+      })
+    } finally {
+      saving.value = false
+    }
   })
 }
 function deleteResident(oldId: number | string) {
-  return deleteRecord('api/v1/residents/delete', { oldId }, '此操作将永久删除该长者信息，是否继续？', () => loadResidents(true))
+  return deleteRecord('api/v1/residents/delete', { oldId }, '此操作将永久删除该长者信息，是否继续？', () => {
+    return loadResidents(true)
+  })
 }
 function resetCreateForm() {
   createFormRef.value?.resetFields()

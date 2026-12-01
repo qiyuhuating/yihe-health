@@ -146,3 +146,156 @@ tests:
       - eval_time: 3m
         alertname: YiheHeartbeatFlushRepeatedFailures
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="/api/v1/residents",method="GET",status="200"}'
+        values: '0+10x25'
+      - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="static",method="GET",status="200"}'
+        values: '0+200x25'
+      - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="/api/v1/residents",method="GET",status="500"}'
+        values: '0+2x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: YiheAPIHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              severity: critical
+            exp_annotations:
+              summary: "Yihe API 5xx error rate exceeds 5%"
+              description: "More than 5% of API requests are returning 5xx responses (at least 5 errors in 5m). Inspect application logs and database health."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="/api/v1/residents",method="GET",status="500"}'
+        values: '0+0x15 1+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: YiheAPIHigh5xxRate
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="1"}'
+        values: '0+0x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="2.5"}'
+        values: '0+0x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="5"}'
+        values: '0+1x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="+Inf"}'
+        values: '0+1x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YiheSOSHighLatency
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              severity: critical
+            exp_annotations:
+              summary: "SOS endpoint p95 latency exceeds 2s"
+              description: "Device SOS ingestion p95 latency is above 2 seconds. Check MySQL lock contention, connection pool saturation, and SOS admission."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="0.5"}'
+        values: '0+1x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="1"}'
+        values: '0+1x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="2.5"}'
+        values: '0+1x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="5"}'
+        values: '0+1x25'
+      - series: 'yihe_http_duration_seconds_bucket{job="yihe",instance="app:8080",route="POST /api/v1/device/sos",method="POST",status="200",le="+Inf"}'
+        values: '0+1x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YiheSOSHighLatency
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'yihe_health_write_admission_rejections_total{job="yihe",instance="app:8080"}'
+        values: '0+2x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YiheHealthWriteAdmissionSaturated
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              severity: warning
+            exp_annotations:
+              summary: "Health batch writes are being shed with 503"
+              description: "Health write admission control rejected at least 10 requests in 5m. Devices will retry; inspect MySQL write latency and pool saturation."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_health_write_admission_rejections_total{job="yihe",instance="app:8080"}'
+        values: '0+0x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YiheHealthWriteAdmissionSaturated
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'yihe_mysql_pool_max_open_connections{job="yihe",instance="app:8080"}'
+        values: '20+0x25'
+      - series: 'yihe_mysql_pool_in_use{job="yihe",instance="app:8080"}'
+        values: '18+0x25'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: YiheMySQLPoolSaturated
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              severity: warning
+            exp_annotations:
+              summary: "MySQL connection pool utilization is at or above 85%"
+              description: "Most configured MySQL connections are in use. Check slow queries, long transactions, and MYSQL_MAX_OPEN_CONNS."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_mysql_pool_max_open_connections{job="yihe",instance="app:8080"}'
+        values: '20+0x25'
+      - series: 'yihe_mysql_pool_in_use{job="yihe",instance="app:8080"}'
+        values: '5+0x25'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: YiheMySQLPoolSaturated
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'yihe_capability_heartbeat_timestamp_seconds{job="yihe",instance="app:8080"}'
+        values: '10+0x25'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: YiheCapabilityWorkerStale
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              severity: critical
+            exp_annotations:
+              summary: "Capability worker heartbeat is stale"
+              description: "Rule evaluation, daily metric refresh, and watch command timeout/retry maintenance have stalled."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_outbox_backlog{job="yihe",instance="app:8080",queue="message"}'
+        values: '60+0x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: YiheNotificationOutboxBacklogHigh
+        exp_alerts:
+          - exp_labels:
+              job: yihe
+              instance: app:8080
+              queue: message
+              severity: warning
+            exp_annotations:
+              summary: "Notification outbox backlog is elevated"
+              description: "Pending/failed/sending items in the outbox exceed 50 for 5m. Inspect dispatcher health and downstream webhook availability."
+  - interval: 15s
+    input_series:
+      - series: 'yihe_outbox_backlog{job="yihe",instance="app:8080",queue="message"}'
+        values: '5+0x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: YiheNotificationOutboxBacklogHigh
+        exp_alerts: []

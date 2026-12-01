@@ -124,6 +124,15 @@ jobs:
           tests/ui/artifacts/login-mobile-large-text.png
           large-text
 
+      - name: High-contrast mobile accessibility and visual capture
+        working-directory: .
+        run: >
+          node tests/ui/ui-smoke.mjs
+          http://127.0.0.1:4173/#/sign-in
+          390 844
+          tests/ui/artifacts/login-mobile-high-contrast.png
+          high-contrast
+
       - name: Compare desktop visual baseline
         run: node scripts/visual-rmse.mjs ../docs/screenshots/login-desktop.png ../tests/ui/artifacts/login-desktop.png
 
@@ -137,6 +146,18 @@ jobs:
         shell: bash
         run: CARE_CHROME_PATH="$CHROME" node qa/lifecycle-acceptance.cjs
 
+      - name: Overview responsive rendering regression
+        shell: bash
+        run: CARE_CHROME_PATH="$CHROME" node qa/overview-render-acceptance.cjs
+
+      - name: Controls layout and focus regression
+        shell: bash
+        run: CARE_CHROME_PATH="$CHROME" node qa/controls-acceptance.cjs
+
+      - name: UI refinement and long-content regression
+        shell: bash
+        run: CARE_CHROME_PATH="$CHROME" node qa/ui-refinement-acceptance.cjs
+
       - name: Upload UI evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -145,8 +166,7 @@ jobs:
           path: |
             evidence/ci/ui-quality/
             tests/ui/artifacts/
-            frontend/qa/artifacts/f02-acceptance.json
-            frontend/qa/artifacts/lifecycle-acceptance.json
+            frontend/qa/artifacts/*.json
             /tmp/yihe-vite.log
             /tmp/yihe-chrome.log
           if-no-files-found: error

@@ -1,12 +1,12 @@
 <template>
   <div class="admin-notice">
-    <el-button plain :icon="ArrowLeft" @click="router.push('/operations/overview')">返回运营总览</el-button>
+    <el-button plain :icon="ArrowLeft" @click="goBack">{{ hasHistoryBack ? '返回上一页' : '返回运营总览' }}</el-button>
     <article v-loading="loading" class="notice-panel">
       <div v-if="error" role="alert" class="notice-feedback"><p>{{ error }}</p><el-button plain @click="loadNotice">重新加载公告</el-button></div>
       <template v-else-if="notice">
         <header><p class="notice-label">平台公告</p><h2>{{ notice.title || '未命名公告' }}</h2><p class="notice-time">发布时间 · {{ notice.time || '暂未提供' }}</p></header>
         <div class="notice-body">{{ notice.textMain || '本公告暂无正文。' }}</div>
-        <section v-if="pictures.length" class="notice-pictures" aria-label="公告图片"><img v-for="(pic, index) in pictures" :key="pic.picName" :src="noticeImageUrl(pic.picName)" :alt="'公告附图 ' + (index + 1)"></section>
+        <section v-if="pictures.length" class="notice-pictures" aria-label="公告图片"><img v-for="(pic, index) in pictures" :key="pic.picName" :src="noticeImageUrl(pic.picName)" :alt="'公告附图 ' + (index + 1)" loading="lazy" decoding="async"></section>
       </template>
     </article>
     <section class="notice-panel" v-loading="commentsLoading" aria-label="家属留言">
@@ -29,6 +29,12 @@ import { noticeImageUrl, type NoticeRecord, type NoticePicture, type NoticeComme
 
 const route = useRoute()
 const router = useRouter()
+const historyState = typeof window !== 'undefined' ? (window.history.state as { back?: unknown } | null) : null
+const hasHistoryBack = Boolean(historyState?.back)
+function goBack() {
+  if (hasHistoryBack) router.back()
+  else void router.push('/operations/overview')
+}
 const notice = ref<NoticeRecord | null>(null)
 const pictures = ref<NoticePicture[]>([])
 const comments = ref<NoticeComment[]>([])

@@ -38,7 +38,7 @@ func TestSensitiveAuditBatchesBeforeDisclosure(t *testing.T) {
 		disclosed.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
-	const requests = 24
+	const requests = readBudgetParallel
 	before := pool.Stats().WaitCount
 	started := make(chan struct{}, requests)
 	results := make(chan int, requests)

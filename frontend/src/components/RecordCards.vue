@@ -1,7 +1,7 @@
 <template>
   <section class="admin-record-list" :aria-label="label">
     <div v-if="!records.length" class="care-empty-state" role="status"><strong>{{ emptyTitle }}</strong><span>记录会显示在这里，可调整搜索条件后重试。</span></div>
-    <article v-for="(row, index) in records" :key="recordKey(row, keyField, index)" class="admin-record">
+    <article v-for="(row, index) in visibleRecords" :key="recordKey(row, keyField, index)" class="admin-record">
       <header><h2>{{ valueAt(row, titleKey) || '记录' }}</h2><span v-if="timeKey && valueAt(row, timeKey)">{{ valueAt(row, timeKey) }}</span></header>
       <dl><template v-for="field in primaryFields" :key="field.key"><dt>{{ field.label }}</dt><dd :class="stateClass(row, field)">{{ valueOf(row, field) }}</dd></template></dl>
       <details v-if="extraFields.length" class="record-more"><summary>更多资料</summary><dl><template v-for="field in extraFields" :key="field.key"><dt>{{ field.label }}</dt><dd :class="stateClass(row, field)">{{ valueOf(row, field) }}</dd></template></dl></details>
@@ -12,6 +12,7 @@
 
 <script setup lang="ts" generic="TRecord extends object">
 import { computed, useSlots } from 'vue'
+import { useIncrementalList } from '../composables/useIncrementalList'
 
 interface RecordField {
   key: string
@@ -36,6 +37,7 @@ const props = withDefaults(defineProps<{
 })
 defineSlots<{ actions(props: { row: TRecord; $index: number }): unknown }>()
 const slots = useSlots()
+const { visibleItems: visibleRecords } = useIncrementalList(computed(() => props.records), { initialCount: 20, batchSize: 20 })
 const primaryFields = computed(() => props.fields.slice(0, 4))
 const extraFields = computed(() => props.fields.slice(4))
 function valueAt(row: TRecord, key: string): unknown {
@@ -64,9 +66,9 @@ function stateClass(row: TRecord, field: RecordField): string {
 </script>
 
 <style scoped>
-@media (max-width: 900px) {
+/* Always styled at all viewport widths */
   .admin-record-list { display: grid; gap: 20px; }
-  .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; }
+  .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; content-visibility: auto; contain-intrinsic-size: auto 220px; }
   .admin-record:first-child { padding-top: 4px; border-top: 0; }
   .admin-record header { margin-bottom: 20px; }
   .admin-record h2 { margin: 0; color: var(--care-brand-dark); font-size: 20px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
@@ -83,5 +85,4 @@ function stateClass(row: TRecord, field: RecordField): string {
   .admin-record .status-normal { color: var(--care-primary); }
   .admin-record .status-handled { color: var(--care-warning-strong); }
   .admin-record .status-unknown { color: var(--care-text-muted); }
-}
 </style>
