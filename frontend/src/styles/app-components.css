@@ -6,7 +6,7 @@
 
 .el-table td.el-table__cell,
 .el-table th.el-table__cell {
-  padding: 13px 0;
+  padding: 14px 0;
 }
 
 #app .care-app .el-table th {
@@ -19,7 +19,6 @@
   color: var(--care-text-muted);
   opacity: 1;
 }
-
 html.large-text #app .care-app .el-table,
 html.large-text #app .care-app .el-input__inner,
 html.large-text #app .care-app .el-form-item__label,

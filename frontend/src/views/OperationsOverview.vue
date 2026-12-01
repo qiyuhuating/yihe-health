@@ -42,7 +42,7 @@
         <div><h2>平台公告 <span v-if="!isLoading && !loadError" class="notice-count" :aria-label="'共 ' + total + ' 条公告'">{{ total }}</span></h2><p>面向家属发布的服务与照护信息</p></div>
         <form class="search-box" role="search" @submit.prevent="loadNotices()"><label class="search-label" for="admin-notice-search">按标题查找公告</label><el-input id="admin-notice-search" v-model="searchText" placeholder="搜索公告标题" :disabled="isLoading" clearable @clear="loadNotices"><template #append><el-button :icon="Search" aria-label="搜索公告" :loading="isLoading" native-type="submit"></el-button></template></el-input></form>
       </div>
-      <el-table class="desktop-announcements" v-loading="isLoading" :data="notices" @row-click="getDetail" row-class-name="clickable-row">
+      <el-table v-if="!mobileLayout" class="desktop-announcements" v-loading="isLoading" :data="notices" @row-click="getDetail" row-class-name="clickable-row">
         <el-table-column type="index" label="序号" width="64" align="center"></el-table-column>
         <el-table-column prop="title" label="公告标题" min-width="160" show-overflow-tooltip>
           <template #default="scope"><span class="announcement-title">{{ scope.row.title || '未命名公告' }}</span></template>
@@ -51,7 +51,7 @@
         <el-table-column label="查看" width="110" align="right"><template #default="scope"><el-button link @click.stop="getDetail(scope.row)">查看详情 <el-icon aria-hidden="true"><ArrowRight /></el-icon></el-button></template></el-table-column>
         <template #empty><div class="table-empty" role="status"><img v-if="!loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div></template>
       </el-table>
-      <div class="mobile-announcements" v-loading="isLoading">
+      <div v-else class="mobile-announcements" v-loading="isLoading">
         <div v-if="!notices.length" class="table-empty" role="status"><img v-if="!loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div>
         <button v-for="notice in notices" :key="notice.textId" type="button" class="mobile-notice" :aria-label="'查看详情：' + (notice.title || '未命名公告')" @click="getDetail(notice)"><span><strong>{{ notice.title || '未命名公告' }}</strong><time>{{ notice.time || '暂无发布时间' }}</time></span><el-icon aria-hidden="true"><ArrowRight /></el-icon></button>
       </div>
@@ -133,6 +133,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { createLatestRead } from '../composables/latestRead'
+import { useCollectionLayout } from '../composables/useCollectionLayout'
 import { startVisiblePolling } from '../composables/visiblePolling'
 import CareInbox from '@/components/CareInbox.vue'
 import { authState } from '@/auth'
@@ -145,6 +146,7 @@ interface NoticeListResponse {
   total?: number
 }
 const router = useRouter()
+const mobileLayout = useCollectionLayout(760)
 const searchText = ref('')
 const appliedSearch = ref('')
 const notices = shallowRef<NoticeRecord[]>([])
@@ -219,7 +221,8 @@ const noticeReads = createLatestRead(
     notices.value = []
     total.value = 0
   },
-  loading => { isLoading.value = loading }
+  loading => { isLoading.value = loading },
+  { key: query => JSON.stringify(query) }
 )
 function loadNotices(keepPage = false) {
   if (isRestricted.value) return

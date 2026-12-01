@@ -28,7 +28,7 @@
       </el-table-column>
     </el-table>
     <section v-if="mobileLayout && positionList.length" class="family-record-cards" aria-label="位置和安全记录">
-      <article v-for="item in positionList" :key="item.oldId" class="family-record-card">
+      <article v-for="(item, index) in positionList" :key="`${item.oldId ?? ''}-${item.beTime ?? index}`" class="family-record-card">
         <h2>{{ item.name || '位置记录' }}</h2>
         <dl>
           <dt>安全状态</dt>
@@ -40,7 +40,7 @@
         <el-button type="primary" @click="showLocation(item)">在地图中查看位置</el-button>
       </article>
     </section>
-    <div v-else-if="mobileLayout && !isLoading" class="family-record-empty">{{ loadError || '暂时没有位置和安全记录。' }}</div>
+    <div v-else-if="mobileLayout && !isLoading && !loadError" class="family-record-empty">暂时没有位置和安全记录。</div>
     <position-map :selection="selectedLocation" />
   </div>
 

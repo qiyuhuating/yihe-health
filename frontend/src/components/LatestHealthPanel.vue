@@ -9,7 +9,7 @@
         <el-button link :loading="loading" @click="load">刷新采样</el-button>
       </div>
     </div>
-    <div v-if="!loading && !error" class="digest-banner" :class="'digest-banner--' + digest.status" >
+    <div v-if="!error && (!loading || items.length)" class="digest-banner" :class="'digest-banner--' + digest.status" >
       <div class="digest-header">
         <strong>{{ digest.headline }}</strong>
         <span class="digest-freshness">{{ digest.freshnessText }}</span>
@@ -17,9 +17,9 @@
       <p class="digest-summary">{{ digest.summary }}{{ digest.suggestedAction }}</p>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在读取最近采样…</p>
+    <p v-else-if="loading" role="status">{{ items.length ? '正在刷新采样，当前显示上次成功读取的记录。' : '正在读取最近采样…' }}</p>
     <p v-else-if="!items.length" class="latest-empty">暂无健康采样；日常上报记录仍可在心率、睡眠与步数页面查看。</p>
-    <ul v-else class="latest-list">
+    <ul v-if="!error && items.length" class="latest-list">
       <li v-for="item in items" :key="item.sampleId">
         <h3>{{ metricLabels[item.sample.metric] || item.sample.metric }}</h3>
         <p class="latest-value">{{ item.sample.value == null ? '暂无数值' : item.sample.value }} <span>{{ unitLabels[item.sample.unit] || item.sample.unit }}</span></p>
@@ -38,6 +38,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, ref } from 'vue'
 import { apiErrorMessage } from '../api/httpContract'
 import { readLatestHealth, type LatestHealthRecord } from '../api/health'
 import { createLatestRead } from '../composables/latestRead'
+import { startVisiblePolling } from '../composables/visiblePolling'
 import { useSpeechReadout } from '../composables/useSpeechReadout'
 import { buildDailyCareDigest } from '../domain/dailyCareDigest'
 
@@ -47,7 +48,7 @@ const error = ref('')
 const { isSupported, isSpeaking, stop, toggle } = useSpeechReadout()
 const nowMs = ref(Date.now())
 const digest = computed(() => buildDailyCareDigest(items.value, nowMs.value))
-let clock: ReturnType<typeof setInterval> | undefined
+let stopClock: (() => void) | undefined
 
 const reads = createLatestRead<void, LatestHealthRecord[]>(
   (_, signal) => readLatestHealth(signal),
@@ -63,12 +64,10 @@ const load = () => {
 }
 onMounted(() => {
   void load()
-  clock = setInterval(() => {
-    if (!document.hidden) nowMs.value = Date.now()
-  }, 60_000)
+  stopClock = startVisiblePolling(() => { nowMs.value = Date.now() }, 60_000)
 })
 onBeforeUnmount(() => {
-  if (clock !== undefined) clearInterval(clock)
+  stopClock?.()
   stop()
   reads.dispose()
 })
