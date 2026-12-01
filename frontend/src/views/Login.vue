@@ -97,7 +97,7 @@ async function submitForm() {
       loginForm.password = ''
       loginForm.otp = ''
       loginForm.recoveryCode = ''
-      await router.push(account.role === 'ADMIN' ? '/operations' : '/family-portal')
+      await router.push(account.role === 'FAMILY' ? '/family-portal' : '/operations')
     } else {
       errorMessage.value = data?.message || '手机号或密码不正确，请重试'
     }

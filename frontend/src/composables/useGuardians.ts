@@ -1,10 +1,10 @@
 import { apiErrorMessage } from '../api/httpContract'
-import { ref, reactive, getCurrentScope, onScopeDispose } from 'vue'
+import { ref, shallowRef, reactive, getCurrentScope, onScopeDispose } from 'vue'
 import { accepted, type Envelope, type PostClient } from '../api/client'
 import { createLatestRead } from './latestRead'
 
 // UI guardians map to the backend's customer fields.
-export interface Guardian {
+export type Guardian = {
   customerId?: number | string
   customerName: string
   customerAge: number | string
@@ -25,7 +25,7 @@ export function useGuardians(client: PostClient) {
   const searchText = ref(''), createDialogVisible = ref(false), editDialogVisible = ref(false)
   const createForm = reactive(emptyGuardian()), editForm = reactive(emptyGuardian())
   const isLoading = ref(false), saving = ref(false), loadError = ref(''), mutationError = ref('')
-  const total = ref(0), pageSize = ref(10), currentPage = ref(1), guardianList = ref<Guardian[]>([])
+  const total = ref(0), pageSize = ref(10), currentPage = ref(1), guardianList = shallowRef<Guardian[]>([])
   type Query = { page: number; pageSize: number; customerName: string }
   const reads = createLatestRead(
     (query: Query, signal: AbortSignal) => client.post<{ customers: Guardian[]; total: number }>('api/v1/guardians/list', query, { signal }),

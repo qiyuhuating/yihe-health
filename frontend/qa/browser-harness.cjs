@@ -4,6 +4,8 @@ const path = require('path');
 let playwright;
 playwright = require('playwright');
 const dist = process.env.CARE_DIST ? path.resolve(process.env.CARE_DIST) : path.resolve(__dirname, '../../frontend/dist');
+const candidateDist = process.env.CARE_NAV_CANDIDATE_DIST ? path.resolve(process.env.CARE_NAV_CANDIDATE_DIST) : null;
+let assetRoot = dist;
 const output = path.join(__dirname,'artifacts');
 fs.mkdirSync(path.join(output,'screenshots'),{recursive:true});
 const mime = {'.html':'text/html','.js':'application/javascript','.css':'text/css','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2'};
@@ -11,8 +13,9 @@ const report = {environment:'Chromium / '+process.platform+', production bundle,
 const check = (name, condition, details) => { report.checks.push({name,pass:Boolean(condition),details}); };
 const server = http.createServer((req,res)=>{
  const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
- const file = path.resolve(dist, '.' + (pathname==='/' ? '/index.html' : pathname));
- if (!file.startsWith(dist+path.sep)) {res.writeHead(403);res.end();return;}
+ const root = assetRoot;
+ const file = path.resolve(root, '.' + (pathname==='/' ? '/index.html' : pathname));
+ if (!file.startsWith(root+path.sep)) {res.writeHead(403);res.end();return;}
  fs.readFile(file,(error,data)=>{if(error){res.writeHead(404);res.end();return;}res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; object-src 'none'");res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');if(/\.(js|css|html)$/.test(file)){res.setHeader('Content-Encoding','gzip');data=require('zlib').gzipSync(data);}res.end(data);});
 });
 module.exports = async function (run) {
@@ -93,5 +96,5 @@ module.exports = async function (run) {
  page.on('pageerror',error=>report.pageErrors.push(error.message));
  page.on('response',r=>{if(r.status()>=400 && !r.url().includes('/api/v1/'))report.missingAssets.push(r.url());});
 
- try { await run({page,context,browser,base,report,setMode:value=>{mode=value},setRole:value=>{role=value},setSignedIn:value=>{signedIn=value}}) } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+ try { await run({page,context,browser,base,report,setAssetVariant:variant=>{if(variant==='B'&&!candidateDist)throw new Error('Candidate assets missing');assetRoot=variant==='B'?candidateDist:dist},setMode:value=>{mode=value},setRole:value=>{role=value},setSignedIn:value=>{signedIn=value}}) } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 };

@@ -23,24 +23,26 @@
       </form>
     </div>
     
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="设备添加"
       v-model="createDialogVisible"
+      width="92%" class="admin-record-dialog"
       @close="resetWatchForm">
       <ThresholdForm :draft="createForm" :rules="rules" ref="createFormRef" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="createDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="createProfile()">确 定</el-button>
+      <el-button :disabled="saving" @click="createDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="createProfile()">确 定</el-button>
     </span></template>
     </el-dialog>
 
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="设备编辑"
-      v-model="editDialogVisible">
+      v-model="editDialogVisible"
+      width="92%" class="admin-record-dialog">
       <ThresholdForm editing :draft="editForm" :rules="rules" ref="editFormRef" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="editDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="updateProfile">确 定</el-button>
+      <el-button :disabled="saving" @click="editDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="updateProfile">确 定</el-button>
     </span></template>
     </el-dialog>
 
@@ -90,13 +92,14 @@
 
 <script setup lang="ts">
 import { Delete, Edit, Search } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { writeRecord, deleteRecord } from '@/composables/recordActions'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
-import { checkThreshold } from './watch.validation'
+import { checkThreshold, checkThresholdOrder } from './watch.validation'
 import RecordCards from '@/components/RecordCards.vue'
-import ThresholdForm from '@/components/records/ThresholdForm.vue'
+
+const ThresholdForm = defineAsyncComponent(() => import('@/components/records/ThresholdForm.vue'))
 
 interface MonitorRow extends Record<string, unknown> {
   deviceId: number | string
@@ -120,29 +123,49 @@ const {
 const emptyForm = () => ({ deviceId: '', bpf: '', bpl: '', hrf: '', hrl: '' })
 const createDialogVisible = ref(false)
 const editDialogVisible = ref(false)
+const saving = ref(false)
 const createForm = ref(emptyForm())
 const editForm = ref(emptyForm())
 const createFormRef = ref<InstanceType<typeof ThresholdForm> | null>(null)
 const editFormRef = ref<InstanceType<typeof ThresholdForm> | null>(null)
+const activeDraft = () => (editDialogVisible.value ? editForm.value : createForm.value)
 const rules = {
   deviceId: [{ required: true, message: '请输入手表Id', trigger: 'blur' }],
-  bpf: [{ validator: checkThreshold, trigger: 'blur' }],
-  bpl: [{ validator: checkThreshold, trigger: 'blur' }],
-  hrf: [{ validator: checkThreshold, trigger: 'blur' }],
-  hrl: [{ validator: checkThreshold, trigger: 'blur' }]
+  bpf: [
+    { validator: checkThreshold, trigger: 'blur' },
+    { validator: (_rule: unknown, _value: unknown, cb: (err?: Error) => void) => checkThresholdOrder(activeDraft().bpl, activeDraft().bpf, '血压高值须大于血压低值', cb), trigger: 'blur' }
+  ],
+  bpl: [
+    { validator: checkThreshold, trigger: 'blur' },
+    { validator: (_rule: unknown, _value: unknown, cb: (err?: Error) => void) => checkThresholdOrder(activeDraft().bpl, activeDraft().bpf, '血压低值须小于血压高值', cb), trigger: 'blur' }
+  ],
+  hrf: [
+    { validator: checkThreshold, trigger: 'blur' },
+    { validator: (_rule: unknown, _value: unknown, cb: (err?: Error) => void) => checkThresholdOrder(activeDraft().hrl, activeDraft().hrf, '心率高值须大于心率低值', cb), trigger: 'blur' }
+  ],
+  hrl: [
+    { validator: checkThreshold, trigger: 'blur' },
+    { validator: (_rule: unknown, _value: unknown, cb: (err?: Error) => void) => checkThresholdOrder(activeDraft().hrl, activeDraft().hrf, '心率低值须小于心率高值', cb), trigger: 'blur' }
+  ]
 }
 function resetWatchForm() { createFormRef.value?.resetFields() }
 function saveProfile(editing: boolean) {
+  if (saving.value) return
   const form = editing ? editFormRef.value : createFormRef.value
-  form?.validate((valid: boolean) => {
-    if (!valid) return
+  form?.validate(async (valid: boolean) => {
+    if (!valid || saving.value) return
     const path = editing ? 'api/v1/monitoring-profiles/update' : 'api/v1/monitoring-profiles/create'
     const body = editing ? editForm.value : createForm.value
-    void writeRecord(path, body, '监测档案已保存', async () => {
-      if (editing) editDialogVisible.value = false
-      else createDialogVisible.value = false
-      await loadMonitoringProfiles(true)
-    })
+    saving.value = true
+    try {
+      await writeRecord(path, body, '监测档案已保存', async () => {
+        if (editing) editDialogVisible.value = false
+        else createDialogVisible.value = false
+        await loadMonitoringProfiles(true)
+      })
+    } finally {
+      saving.value = false
+    }
   })
 }
 function createProfile() { saveProfile(false) }

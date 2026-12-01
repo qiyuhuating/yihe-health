@@ -1,10 +1,10 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 
 export function useMapFrameLoad () {
   const mapLoading = ref(false)
   const mapLoadError = ref(false)
   const iframeKey = ref(0)
-  const frame = ref<HTMLIFrameElement | null>(null)
+  const frame = shallowRef<HTMLIFrameElement | null>(null)
   let loadTimer: ReturnType<typeof setTimeout> | undefined
   function clearLoadTimer () {
     clearTimeout(loadTimer)
@@ -33,5 +33,6 @@ export function useMapFrameLoad () {
     mapLoadError.value = false
     mapLoading.value = false
   }
+  if (getCurrentScope()) onScopeDispose(resetFrameLoad)
   return { frame, iframeKey, mapLoading, mapLoadError, startMapLoad, finishMapLoad, resetFrameLoad }
 }

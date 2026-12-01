@@ -208,6 +208,10 @@ onBeforeUnmount(() => { requestRevision++ })
 </script>
 
 <style scoped>
+.invite-record {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
 .invite .tip-small {
   color: var(--care-text-muted);
   font-size: 14px;

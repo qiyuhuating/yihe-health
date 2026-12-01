@@ -22,10 +22,11 @@
 
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import { copyText } from '../utils/clipboard'
 defineProps<{ deviceNo: string }>()
 const inputId = useId()
 const mode = ref('device')
-const server = ref(location.protocol === 'https:' ? location.origin : '')
+const server = ref(typeof location !== 'undefined' && location.protocol === 'https:' ? location.origin : '')
 const copied = ref('')
 const address = computed(() => {
   if (mode.value === 'emulator') return 'http://127.0.0.1:18796'
@@ -37,7 +38,7 @@ const address = computed(() => {
 })
 const error = computed(() => mode.value === 'device' && !address.value ? '请填写手表可访问的 HTTPS 主机地址，不含账号、路径或查询参数。' : '')
 async function copyAddress() {
-  try { await navigator.clipboard.writeText(address.value); copied.value = '后台地址已复制，请填入手表设置。' }
+  try { await copyText(address.value); copied.value = '后台地址已复制，请填入手表设置。' }
   catch { copied.value = '复制未完成，请手动选择地址复制。' }
 }
 </script>

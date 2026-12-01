@@ -5,7 +5,7 @@
     <SecurityPanel />
     <section v-loading="isProfileLoading" class="profile-card" aria-label="个人资料">
       <div class="profile-summary">
-        <div class="profile-avatar"><img v-if="imageUrl" :src="imageUrl" alt="当前账号头像" decoding="async" @error="imageUrl = ''"><span v-else>{{ (familyProfile.familyName || personName || '家').slice(0, 1) }}</span></div>
+        <div class="profile-avatar"><img v-if="imageUrl" :src="imageUrl" alt="当前账号头像" loading="lazy" decoding="async" @error="imageUrl = ''"><span v-else>{{ (familyProfile.familyName || personName || '家').slice(0, 1) }}</span></div>
         <div class="profile-identity"><p>家属账号</p><h2>{{ familyProfile.familyName || personName || '个人资料' }}</h2><span>在这里管理您的联系资料与账号。</span></div>
       </div>
       <div class="profile-actions"><el-button type="primary" @click="openProfileEditor">修改资料</el-button><el-button plain @click="openPasswordEditor">修改密码</el-button><el-upload class="avatar-uploader" action="/api/v1/image/saveImage" :headers="uploadHeaders" :show-file-list="false" :with-credentials="true" :on-success="handleAvatarSuccess" :on-error="handleAvatarError" :before-upload="beforeAvatarUpload"><el-button plain>更换头像</el-button></el-upload></div>
@@ -46,13 +46,13 @@
 				  width="92%" class="profile-dialog">
 				  <el-form label-width="80px" status-icon :rules="rules2" ref="passwordEditFormRef" :model="passwordEditForm">
 				    <el-form-item label="原密码" for="profile-old-password" prop="oldPassword" >
-				    <el-input id="profile-old-password" type="password" aria-label="原密码" autocomplete="current-password" v-model="passwordEditForm.oldPassword"></el-input>
+				    <el-input id="profile-old-password" type="password" show-password aria-label="原密码" autocomplete="current-password" v-model="passwordEditForm.oldPassword"></el-input>
 				    </el-form-item>
 				    <el-form-item label="密码" for="profile-new-password" prop="familyPassword">
-							<el-input id="profile-new-password" type="password" aria-label="新密码" autocomplete="new-password" v-model="passwordEditForm.familyPassword"></el-input>
+							<el-input id="profile-new-password" type="password" show-password aria-label="新密码" autocomplete="new-password" v-model="passwordEditForm.familyPassword"></el-input>
 						</el-form-item>
 						<el-form-item label="确认密码" for="profile-confirm-password" prop="familyPassword2">
-							<el-input id="profile-confirm-password" type="password" aria-label="确认密码" autocomplete="new-password" v-model="passwordEditForm.familyPassword2"></el-input>
+							<el-input id="profile-confirm-password" type="password" show-password aria-label="确认密码" autocomplete="new-password" v-model="passwordEditForm.familyPassword2"></el-input>
 						</el-form-item>
 				  </el-form>
 				  <template #footer><span  class="dialog-footer">
@@ -88,6 +88,7 @@ import { api, accepted, type Envelope } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { authState } from '../auth'
 import SecurityPanel from '../components/SecurityPanel.vue'
+import { validatePasswordByteLimit, validatePasswordComplexity } from '../utils/validation'
 
 interface FamilyProfileData {
   familyId?: string | number
@@ -138,11 +139,15 @@ const rules2 = {
   oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
   familyPassword: [
     { validator: validatePass, trigger: 'blur' },
-    { pattern: /^(?=.*[A-Za-z])(?=.*[0-9]).{12,20}$/, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' }
+    { min: 12, max: 20, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' },
+    { validator: validatePasswordComplexity, trigger: 'blur' },
+    { validator: validatePasswordByteLimit, trigger: 'blur' }
   ],
   familyPassword2: [
     { validator: validatePass2, trigger: 'blur' },
-    { pattern: /^(?=.*[A-Za-z])(?=.*[0-9]).{12,20}$/, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' }
+    { min: 12, max: 20, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' },
+    { validator: validatePasswordComplexity, trigger: 'blur' },
+    { validator: validatePasswordByteLimit, trigger: 'blur' }
   ]
 }
 let profileReadRevision = 0
