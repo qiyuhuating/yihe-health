@@ -72,7 +72,7 @@ run(async ({ page, context, base, report, setRole, setSignedIn, setMode }) => {
   await page.getByRole('button', {name:'登录',exact:true}).click();
   await page.waitForURL(url => url.hash==='#/family-portal/overview');
   check(report, 'Login refreshes server session before navigation', page.url().endsWith('#/family-portal/overview'));
-  await page.getByRole('button', {name:'退出',exact:true}).click();
+  await page.getByRole('button', {name:'退出登录',exact:true}).click();
   await page.locator('.el-message-box').getByRole('button', {name:'退出',exact:true}).click();
   await page.waitForURL(url => url.hash==='#/sign-in');
   check(report, 'Logout calls server and clears local display cache', await page.evaluate(() => !localStorage.getItem('familyPhone')));
@@ -98,10 +98,15 @@ run(async ({ page, context, base, report, setRole, setSignedIn, setMode }) => {
     }
     return [{ file: item.file, expected: item.sha256, actual }];
   });
-  check(report, 'All existing font files unchanged', changedFonts.length === 0, { count:before.length, changedFonts });
+  check(report, 'All font assets match approved integrity baselines', changedFonts.length === 0, { count:before.length, changedFonts });
   const fontCSS = fs.readFileSync(path.join(root, 'frontend/src/assets/css/fonts.css'), 'utf8');
+  const commonFont = 'frontend/public/static/fonts/source-han-serif-sc/ui-common.woff2';
+  const version = checksum(fs.readFileSync(path.join(root,commonFont))).slice(0,12);
+  const versionedCommon = '/static/fonts/source-han-serif-sc/ui-common.woff2?v=' + version;
+  const fontHTML = fs.readFileSync(path.join(root,'frontend/index.html'),'utf8');
+  check(report,'Common subset preload and CSS use the same content version',fontHTML.includes(versionedCommon) && fontCSS.includes(versionedCommon));
   const referencedFonts = [...fontCSS.matchAll(/url\(["']?(\/static\/fonts\/[^"')]+)["']?\)/g)]
-    .map(match => 'frontend/public' + match[1]);
+    .map(match => 'frontend/public' + new URL(match[1], 'https://fixture.invalid').pathname);
   const missingReferences = referencedFonts.filter(file =>
     !fs.existsSync(path.join(root, file)) || !before.some(item => item.file === file));
   check(report, 'All CSS font assets exist and have an integrity baseline', missingReferences.length === 0, missingReferences);
