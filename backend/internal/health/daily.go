@@ -77,10 +77,9 @@ const dailyCacheSelectSQL = `SELECT old_id,source,source_device,metric,semantics
 
 // Equality predicates enable the existing series index. Binary predicates
 // remain authoritative, including on deployments with insensitive collations.
-const dailySamplesSQL = `SELECT LOWER(HEX(sample_id)),revision,payload,` + SampleCipherSQL + ` FROM health_sample WHERE old_id=?
- AND source=? AND source_device=? AND metric=? AND semantics=?
- AND BINARY source=BINARY ? AND BINARY source_device=BINARY ? AND BINARY metric=BINARY ? AND BINARY semantics=BINARY ? AND NOT deleted
- AND sample_start<? AND (sample_start>=? OR (?='interval' AND sample_end>=?)) ORDER BY revision LIMIT 100001`
+const dailySamplesHead = `SELECT LOWER(HEX(sample_id)),revision,payload,` + SampleCipherSQL + ` FROM health_sample WHERE old_id=? AND `
+const dailySamplesTail = ` AND NOT deleted AND sample_start<? AND (sample_start>=? OR (?='interval' AND sample_end>=?)) ORDER BY revision LIMIT 100001`
+const dailySamplesSQL = dailySamplesHead + legacySeriesFilter + dailySamplesTail
 
 type dailyRefreshRow struct {
 	key              DailyKey
@@ -244,7 +243,10 @@ func computeDaily(ctx context.Context, tx *sql.Tx, id string, k DailyKey, revisi
 	if err != nil {
 		return ProjectionPayload{}, "", err
 	}
-	rows, err := tx.QueryContext(ctx, dailySamplesSQL, k.OldID, k.Source, k.SourceDevice, k.Metric, k.Semantics, k.Source, k.SourceDevice, k.Metric, k.Semantics, to.UnixMicro(), from.UnixMicro(), k.Semantics, from.UnixMicro())
+	filter, args := exactSeriesFilter(ctx, Sample{Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics})
+	params := append([]any{k.OldID}, args...)
+	params = append(params, to.UnixMicro(), from.UnixMicro(), k.Semantics, from.UnixMicro())
+	rows, err := tx.QueryContext(ctx, dailySamplesHead+filter+dailySamplesTail, params...)
 	if err != nil {
 		return ProjectionPayload{}, "", err
 	}

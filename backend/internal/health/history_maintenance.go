@@ -99,6 +99,9 @@ func rewriteHistoryPage(ctx context.Context, database *sql.DB, box *securestore.
 		if err := rows.Scan(&row.key, &owner, &row.revision, &row.cipher, &history); err != nil {
 			return 0, nil, err
 		}
+		if len(row.cipher) > 1 && row.cipher[0] == sampleHistoryReference[0] {
+			return 0, nil, errors.New("malformed stored history reference")
+		}
 		if !history.Valid || len(history.String) > maxProjectionCipherBytes || len(row.cipher) > maxProjectionCipherBytes {
 			return 0, nil, errors.New("missing or oversized historical ciphertext")
 		}

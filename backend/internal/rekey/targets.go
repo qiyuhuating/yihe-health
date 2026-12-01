@@ -28,7 +28,7 @@ const (
 )
 
 func (t target) condition() string {
-	if t.table == "health_sample" {
+	if t.table == "health_sample" || t.table == "health_sample_latest" {
 		return "(payload_cipher IS NULL OR payload_cipher<>0x01)"
 	}
 	if t.format == coordinateProjection {

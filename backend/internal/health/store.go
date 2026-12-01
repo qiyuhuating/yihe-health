@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"yihe-care/internal/observability"
 	"yihe-care/internal/securestore"
 )
 
@@ -57,6 +58,7 @@ func SaveBatch(ctx context.Context, tx *sql.Tx, o Owner, samples []Sample) (int6
 type PreparedBatch struct {
 	input                               []preparedSample
 	minimumVersion                      int64
+	requireAllNew                       bool
 	projectionBefore, projectionThrough int64
 	prepared                            ownerPreparation
 }
@@ -79,6 +81,12 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 	input := make([]preparedSample, 0, len(samples))
 	values := make([]float64, len(samples))
 	minimumVersion := samples[0].Version
+	// Modest chunks reduce repeated growth for ordinary records. An oversized
+	// allocation is not retained for subsequent records.
+	var arena []byte
+	if len(samples) > 1 {
+		arena = make([]byte, 0, min(len(samples)*256, 32768))
+	}
 	for i, s := range samples {
 		if device != nil && s.SourceDevice != *device {
 			return PreparedBatch{}, ErrSourceDeviceMismatch
@@ -88,7 +96,28 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 			return PreparedBatch{}, err
 		}
 		minimumVersion = min(minimumVersion, s.Version)
-		b, err := marshalSampleFast(s)
+		var b []byte
+		if len(samples) == 1 {
+			b, err = marshalSampleFast(s)
+		} else {
+			start := len(arena)
+			// Reserve a modest chunk when the preceding one is nearly full.
+			if cap(arena)-start < 256 {
+				arena = make([]byte, 0, min((len(samples)-i)*256, 32768))
+				start = 0
+			}
+			encoded, encodeErr := appendSampleFast(arena, s)
+			err = encodeErr
+			if err == nil {
+				b = encoded[start:len(encoded):len(encoded)]
+				// Retain only moderate chunks for subsequent records.
+				if cap(encoded) <= 65536 {
+					arena = encoded
+				} else {
+					arena = nil
+				}
+			}
+		}
 		if err != nil {
 			return PreparedBatch{}, err
 		}
@@ -143,6 +172,20 @@ func (batch *PreparedBatch) Save(ctx context.Context, tx *sql.Tx, o Owner) (int6
 // SaveProtected also seals samples, change events and latest-series payloads when
 // the service data key is configured.
 func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box) (int64, int, error) {
+	return batch.saveProtected(ctx, tx, o, box, nil)
+}
+
+// SaveProtectedGroup evaluates all versions under the owner lock before
+// reserving revisions or modifying samples. Admission must either atomically
+// reserve the group nonces and return true, or return false without any DML
+// effects. Any nonsemantic error requires the caller to roll back the tx.
+func (batch *PreparedBatch) SaveProtectedGroup(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box, admit func() (bool, error)) (int64, int, error) {
+	if batch == nil || !batch.requireAllNew || admit == nil {
+		return 0, 0, errors.New("invalid grouped write")
+	}
+	return batch.saveProtected(ctx, tx, o, box, admit)
+}
+func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Owner, box *securestore.Box, admit func() (bool, error)) (int64, int, error) {
 	if batch == nil || len(batch.input) < 1 || len(batch.input) > 200 {
 		return 0, 0, fmt.Errorf("batch must contain 1..200 samples")
 	}
@@ -154,22 +197,44 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	ids, seen := batch.prepared.ids, batch.prepared.seen
 	// Selection mutates the map, and even a rolled-back save consumes its plan.
 	batch.prepared = ownerPreparation{}
+	trace := observability.TransactionTraceFrom(ctx)
+	started := trace.Start()
 	clock, err := lockOwner(ctx, tx, o.OldID)
+	trace.End("health_owner_lock", started)
 	if err != nil {
 		return 0, 0, err
 	}
+	started = trace.Start()
 	previous, err := loadStoredSamples(ctx, tx, ids, batch.minimumVersion, o.OldID, box)
+	trace.End("health_sample_lookup", started)
 	if err != nil {
 		return 0, 0, err
 	}
+	existingOnly := existingUpdateEnabled(ctx) && len(previous) == len(ids)-1
+	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
+	trace.End("health_selection", started)
 	if err != nil {
 		return 0, 0, err
+	}
+	if batch.requireAllNew && selection.duplicates != 0 {
+		return 0, 0, ErrGroupDuplicate
+	}
+	if admit != nil {
+		accepted, err := admit()
+		if err != nil {
+			return 0, 0, err
+		}
+		if !accepted {
+			return 0, 0, ErrGroupDeclined
+		}
 	}
 	if len(selection.events) == 0 {
 		return selection.cursor, selection.duplicates, nil
 	}
+	started = trace.Start()
 	revision, err := clock.reserve(ctx, tx, o.OldID, len(selection.events))
+	trace.End("health_revision_reserve", started)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -182,39 +247,76 @@ func (batch *PreparedBatch) SaveProtected(ctx context.Context, tx *sql.Tx, o Own
 	defer releaseBatchArgs(scratch)
 	args := scratch.values[:0]
 	ownerID, epoch := any(o.OldID), any(o.Epoch)
-	for _, index := range selection.final {
+	var reference any
+	if box != nil {
+		reference = sampleHistoryReference
+	}
+	var nullJSON any = json.RawMessage(nil)
+	type seriesArgs struct{ source, device, metric, semantics string }
+	var previousSeries seriesArgs
+	var sourceArg, deviceArg, metricArg, semanticsArg any
+	first := true
+	for _, index := range pageLocalityOrder(ctx, input, selection.final) {
 		item := &input[index]
 		s := &item.sample
-		stored := ProjectionPayload{JSON: item.payload}
-		if box != nil {
-			ref := sampleHistoryReference
-			stored = ProjectionPayload{Cipher: &ref}
+		series := seriesArgs{s.Source, s.SourceDevice, s.Metric, s.Semantics}
+		if first || series != previousSeries {
+			sourceArg, deviceArg, metricArg, semanticsArg = s.Source, s.SourceDevice, s.Metric, s.Semantics
+			previousSeries, first = series, false
 		}
-		args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, stored.jsonArgument(), stored.Cipher,
-			s.Source, s.SourceDevice, s.Metric, s.Semantics, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		if existingOnly {
+			var payload any
+			if box == nil && item.payload != nil {
+				payload = string(item.payload)
+			}
+			args = append(args, item.id, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		} else {
+			payload := nullJSON
+			if box == nil {
+				payload = json.RawMessage(item.payload)
+			}
+			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		}
 	}
-	_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+	started = trace.Start()
+	if existingOnly {
+		err = executeExistingUpdate(ctx, tx, args, len(selection.final))
+		trace.End("health_current_update", started)
+	} else {
+		_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+		trace.End("health_current_upsert", started)
+	}
 	if err != nil {
 		return 0, 0, err
 	}
 	// Exec consumes arguments synchronously; reuse the transaction-private backing
 	// array for history instead of allocating another large pointer slice.
 	args = args[:0]
-	args, history, err := appendChangeRows(args, o, input, selection.events, box)
+	started = trace.Start()
+	args, history, err := appendChangeRows(args, o, input, selection.events, box, compactHistoryEncoding(ctx))
+	trace.End("health_history_encode", started)
 	defer releaseHistoryBuffer(history)
 	if err != nil {
 		return 0, 0, err
 	}
+	started = trace.Start()
 	_, err = tx.ExecContext(ctx, batchSQL(batchChanges, len(selection.events)), args...)
+	trace.End("health_history_insert", started)
 	if err != nil {
 		return 0, 0, fmt.Errorf("save health change: %w", err)
 	}
-	if err = refreshLatest(ctx, tx, o, input, selection.final, box); err != nil {
+	started = trace.Start()
+	err = refreshLatest(ctx, tx, o, input, selection.final, box)
+	trace.End("health_latest_refresh", started)
+	if err != nil {
 		return 0, 0, err
 	}
 	// Daily projections are versioned by the committed owner clock.
 	// Invalidation is implicit: no daily row is locked or rewritten here.
-	if err := clock.reserveNext(ctx, tx, o.OldID, revision); err != nil {
+	started = trace.Start()
+	err = clock.reserveNext(ctx, tx, o.OldID, revision)
+	trace.End("health_revision_refill", started)
+	if err != nil {
 		return 0, 0, err
 	}
 	batch.projectionBefore, batch.projectionThrough = clock.revision, revision
@@ -259,7 +361,24 @@ func (batch *PreparedBatch) StatisticsProjectionChanges(o Owner) ([]Record, erro
 
 // Each history event views its own span in one transaction-private buffer.
 // Exec consumes these bytes before the argument buffer is reused.
-func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint8, box *securestore.Box) ([]any, *historyBuffer, error) {
+func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint8, box *securestore.Box, mode historyEncoding) ([]any, *historyBuffer, error) {
+	if mode == historyPackedSlab && box != nil {
+		return appendPackedSlabRows(args, o, input, events, box)
+	}
+	if mode == historyPacked && box != nil {
+		var scratch []byte
+		ownerID := any(o.OldID)
+		for _, index := range events {
+			event := &input[index]
+			scratch = packHistory(scratch[:0], o, event.payload)
+			cipher, err := box.SealCompactBytes(scratch, changePayloadScope(event.revision, o.OldID, event.id))
+			if err != nil || len(cipher) > maxProjectionCipherBytes {
+				return nil, nil, errors.New("cannot seal packed health history")
+			}
+			args = append(args, event.revision, ownerID, event.key[:], json.RawMessage(nil), cipher)
+		}
+		return args, nil, nil
+	}
 	var header [128]byte
 	ownerTail := append(header[:0], `","oldId":`...)
 	ownerTail = strconv.AppendInt(ownerTail, o.OldID, 10)
@@ -276,6 +395,28 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 	for _, index := range events {
 		event := &input[index]
 		capacity += len(event.payload) + len(event.id) + len(ownerTail) + len(`{"sampleId":"`) + 20 + len(`,"sample":`) + 1
+	}
+	if mode == historyText && box != nil && len(events) >= 4 {
+		// Bound the pooled ciphertext slab. Larger batches keep the original
+		// independently owned envelope path.
+		total, largest := 0, 0
+		for _, index := range events {
+			event := &input[index]
+			size := len(event.payload) + len(event.id) + len(ownerTail) + len(`{"sampleId":"`) + 20 + len(`,"sample":`) + 1
+			if size > maxProjectionCipherBytes {
+				total = 0
+				break
+			}
+			total += box.EncodedSize(size)
+			largest = max(largest, size)
+			if total > historyLimits[len(historyLimits)-1] {
+				total = 0
+				break
+			}
+		}
+		if total > 0 {
+			return appendTextHistoryRows(args, o, input, events, box, ownerTail, total, largest)
+		}
 	}
 	history := borrowHistoryBuffer(capacity)
 	var payloads []byte
@@ -297,7 +438,16 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 		payloads = append(payloads, event.payload...)
 		payloads = append(payloads, '}')
 		raw := json.RawMessage(payloads[start:len(payloads):len(payloads)])
-		stored, err := protectProjection(box, raw, changePayloadScope(event.revision, o.OldID, event.id))
+		scope := changePayloadScope(event.revision, o.OldID, event.id)
+		if mode == historyBinary && box != nil {
+			cipher, err := box.SealCompactBytes(raw, scope)
+			if err != nil || len(cipher) > maxProjectionCipherBytes {
+				return nil, history, errors.New("cannot seal compact health history payload")
+			}
+			args = append(args, event.revision, ownerID, event.key[:], json.RawMessage(nil), cipher)
+			continue
+		}
+		stored, err := protectProjection(box, raw, scope)
 		if err != nil {
 			return nil, history, err
 		}

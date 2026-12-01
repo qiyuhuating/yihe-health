@@ -20,28 +20,37 @@ const healthWriteUrgentConcurrency = 6
 const healthWriteQueueWait = 200 * time.Millisecond
 
 type healthWriteWaiter struct {
-	device   string
-	owner    []int64
-	ctx      context.Context
-	deadline time.Time
-	ready    chan struct{}
-	granted  bool
+	device                            string
+	owner                             []int64
+	ctx                               context.Context
+	deadline                          time.Time
+	ready                             chan struct{}
+	granted                           bool
+	upload                            *queuedHealthUpload
+	joined                            bool
+	adaptiveGroup                     bool
+	groupLeaderUnits, groupTotalUnits int
+	result                            *healthGroupResult
 }
 
 type healthWriteAdmission struct {
-	mu              sync.Mutex
-	active          map[string]bool
-	owners          map[int64]struct{}
-	domains         map[string]int64
-	urgent          map[string]int
-	activeSOS       map[string]struct{}
-	activeSOSOwners map[int64]struct{}
-	urgentCount     int
-	limit           int
-	urgentLimit     int
-	waiting         chan struct{}
-	waiters         []*healthWriteWaiter
-	changed         chan struct{}
+	mu                 sync.Mutex
+	active             map[string]bool
+	owners             map[int64]struct{}
+	domains            map[string]int64
+	urgent             map[string]int
+	activeSOS          map[string]struct{}
+	activeSOSOwners    map[int64]struct{}
+	urgentCount        int
+	limit              int
+	urgentLimit        int
+	waiting            chan struct{}
+	waiters            []*healthWriteWaiter
+	changed            chan struct{}
+	groupBudget        healthGroupBudget
+	transactionLimit   int
+	transactionPermits map[string]struct{}
+	transactionWaiters []*healthStartWaiter
 }
 
 func newHealthWriteAdmission() healthWriteAdmission {
@@ -88,6 +97,10 @@ func (a *healthWriteAdmission) tryAcquire(device string, owner ...int64) bool {
 func (a *healthWriteAdmission) dispatchLocked() {
 	pending := a.waiters[:0]
 	for _, w := range a.waiters {
+		if w.joined {
+			pending = append(pending, w)
+			continue
+		}
 		if w.ctx.Err() != nil || !time.Now().Before(w.deadline) {
 			close(w.ready)
 			continue
@@ -104,24 +117,28 @@ func (a *healthWriteAdmission) dispatchLocked() {
 }
 
 func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner ...int64) bool {
+	ok, _ := a.acquireUpload(ctx, device, nil, owner...)
+	return ok
+}
+func (a *healthWriteAdmission) acquireUpload(ctx context.Context, device string, upload *queuedHealthUpload, owner ...int64) (bool, *healthGroupResult) {
 	if ctx.Err() != nil {
-		return false
+		return false, nil
 	}
 	a.mu.Lock()
 	a.dispatchLocked()
 	if a.tryAcquire(device, owner...) {
 		a.mu.Unlock()
-		return true
+		return true, nil
 	}
 	select {
 	case a.waiting <- struct{}{}:
 		defer func() { <-a.waiting }()
 	default:
 		a.mu.Unlock()
-		return false
+		return false, nil
 	}
 	w := &healthWriteWaiter{
-		device: device, owner: owner, ctx: ctx,
+		device: device, owner: owner, ctx: ctx, upload: upload,
 		deadline: time.Now().Add(healthWriteQueueWait),
 		ready:    make(chan struct{}),
 	}
@@ -135,10 +152,22 @@ func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner
 	case <-w.ready:
 	}
 	a.mu.Lock()
+	// Once handed to the leader, a transaction may be in flight. Await the
+	// same completion signal even if the original queue deadline elapsed.
+	if w.joined {
+		a.mu.Unlock()
+		<-w.ready
+		a.mu.Lock()
+	}
+	if w.result != nil {
+		result := w.result
+		a.mu.Unlock()
+		return false, result
+	}
 	if w.granted {
 		if ctx.Err() == nil {
 			a.mu.Unlock()
-			return true
+			return true, nil
 		}
 		a.releaseLocked(device)
 		a.signalLocked()
@@ -153,7 +182,7 @@ func (a *healthWriteAdmission) acquire(ctx context.Context, device string, owner
 		}
 	}
 	a.mu.Unlock()
-	return false
+	return false, nil
 }
 
 // claimOwner upgrades a device preflight slot before opening a transaction.
@@ -183,6 +212,9 @@ func (a *healthWriteAdmission) prioritizeSOS(ctx context.Context, device string,
 	a.mu.Lock()
 	a.urgent[device]++
 	a.urgentCount++
+	if a.transactionLimit > 0 {
+		a.signalLocked()
+	}
 	for {
 		_, sosActive := a.activeSOS[device]
 		_, ownerActive := a.activeSOSOwners[owner]
@@ -232,14 +264,29 @@ var errHealthWriteBusy = errors.New("health write deferred for SOS")
 func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB, device string, lateDeviceLock bool) (*sql.Tx, *sql.Conn, error) {
 	trace := observability.TransactionTraceFrom(ctx)
 	for attempt := 0; ; attempt++ {
+		gated := a.transactionLimit > 0 && !lateDeviceLock
+		if gated {
+			start := trace.Start()
+			admitted := a.reserveHealthStart(ctx, device)
+			trace.End("health_transaction_start", start)
+			if !admitted {
+				return nil, nil, errHealthWriteBusy
+			}
+		}
 		start := trace.Start()
 		conn, err := pool.Conn(ctx)
 		trace.End("connection", start)
 		if err != nil {
+			if gated {
+				a.finishTransaction(device)
+			}
 			return nil, nil, err
 		}
 		if !a.beginTransaction(device, !lateDeviceLock) {
 			conn.Close()
+			if gated {
+				a.finishTransaction(device)
+			}
 			return nil, nil, errHealthWriteBusy
 		}
 		start = trace.Start()
@@ -259,6 +306,7 @@ func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB
 func (a *healthWriteAdmission) finishTransaction(device string) {
 	a.mu.Lock()
 	a.active[device] = false
+	delete(a.transactionPermits, device)
 	a.signalLocked()
 	a.mu.Unlock()
 }
@@ -288,6 +336,7 @@ func (a *healthWriteAdmission) release(device string) {
 
 func (a *healthWriteAdmission) releaseLocked(device string) {
 	delete(a.active, device)
+	delete(a.transactionPermits, device)
 	if owner, ok := a.domains[device]; ok {
 		delete(a.owners, owner)
 		delete(a.domains, device)
@@ -295,6 +344,7 @@ func (a *healthWriteAdmission) releaseLocked(device string) {
 }
 
 func (a *healthWriteAdmission) signalLocked() {
+	a.dispatchHealthStartsLocked()
 	a.dispatchLocked()
 	if a.changed != nil {
 		close(a.changed)

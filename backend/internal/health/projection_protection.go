@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"yihe-care/internal/securestore"
 )
@@ -36,7 +37,18 @@ func samplePayloadScope(id string, owner, revision int64) string {
 }
 
 func changePayloadScope(revision, owner int64, id string) string {
-	return ChangePayloadScope(strconv.FormatInt(revision, 10), strconv.FormatInt(owner, 10), id)
+	var buf [128]byte
+	return string(appendChangeScope(buf[:0], revision, owner, id))
+}
+
+func appendChangeScope(b []byte, revision, owner int64, id string) []byte {
+	b = append(b, "health-change:"...)
+	b = strconv.AppendInt(b, revision, 10)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, owner, 10)
+	b = append(b, ':')
+	b = append(b, id...)
+	return b
 }
 
 func LatestPayloadScope(owner, series, revision string) string {
@@ -83,7 +95,16 @@ func (p ProjectionPayload) open(box *securestore.Box, scope string, scratch *[]b
 	if p.JSON != nil || len(*p.Cipher) > maxProjectionCipherBytes {
 		return nil, errors.New("invalid protected health projection payload")
 	}
-	plain, err := box.OpenBytesReuse(*p.Cipher, scope, scratch)
+	var plain []byte
+	var err error
+	if strings.HasPrefix(scope, "health-change:") && securestore.IsCompact(*p.Cipher) {
+		plain, err = box.OpenCompactBytes(*p.Cipher, scope, scratch)
+		if err == nil && len(plain) > 0 && plain[0] == packedHistoryMarker {
+			plain, err = expandPackedHistory(plain, scope)
+		}
+	} else {
+		plain, err = box.OpenBytesReuse(*p.Cipher, scope, scratch)
+	}
 	if err != nil || !json.Valid(plain) {
 		return nil, errors.New("health projection payload authentication failed")
 	}

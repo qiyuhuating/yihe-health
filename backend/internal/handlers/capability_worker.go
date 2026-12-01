@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"time"
 
@@ -27,29 +28,75 @@ func (h *Handler) CapabilityTick(ctx context.Context) error {
 	// inserts are observed on the next two-second tick; every actual
 	// transition still uses the original binding and expiry predicates.
 	if commandsActive {
-		// Binding changes invalidate pending commands; expiration never means success.
-		for _, query := range [...]string{
-			`UPDATE device_command SET status='cancelled' WHERE status IN ('pending','sent') AND NOT EXISTS
-	 (SELECT 1 FROM device d WHERE d.device_id=device_command.device_id AND d.old_id=device_command.old_id AND d.health_epoch=device_command.epoch AND d.status<>0)`,
-			`UPDATE device_command SET status='timeout' WHERE status IN ('pending','sent') AND (expires_at<=CURRENT_TIMESTAMP(6) OR (status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND attempts>=max_attempts))`,
-			`UPDATE device_command SET status='pending',delivery_token=NULL WHERE status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND expires_at>CURRENT_TIMESTAMP(6) AND attempts<max_attempts`,
-		} {
-			if _, err := h.DB.ExecContext(ctx, query); err != nil {
-				return err
-			}
-		}
-	}
-	ids, err := db.QueryList(ctx, h.DB, db.ScanValue[string], "SELECT cache_key FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err = health.RefreshDaily(ctx, h.DB, id, h.Box); err != nil {
+		if err := h.maintainDeviceCommands(ctx); err != nil {
 			return err
 		}
 	}
+	if err := h.refreshDirtyDaily(ctx); err != nil {
+		return err
+	}
 	observability.Default.Set("yihe_capability_heartbeat_timestamp_seconds", float64(time.Now().Unix()))
 	return nil
+}
+
+func (h *Handler) refreshDirtyDaily(ctx context.Context) error {
+	type dailyTask struct {
+		id    string
+		owner int64
+	}
+	tasks, err := db.QueryList(ctx, h.DB, func(rows *sql.Rows) (dailyTask, error) {
+		var task dailyTask
+		err := rows.Scan(&task.id, &task.owner)
+		return task, err
+	}, "SELECT cache_key,old_id FROM metric_daily WHERE dirty=true ORDER BY updated_at,cache_key LIMIT 16")
+	if err != nil {
+		return err
+	}
+	// Preserve oldest-owner-first selection, without mixing owners in a
+	// publication transaction or waiting to accumulate a larger batch.
+	groups := make(map[int64][]string)
+	var owners []int64
+	for _, task := range tasks {
+		if len(groups[task.owner]) == 0 {
+			owners = append(owners, task.owner)
+		}
+		groups[task.owner] = append(groups[task.owner], task.id)
+	}
+	for _, owner := range owners {
+		ids := groups[owner]
+		for len(ids) > 0 {
+			n := min(len(ids), health.DailyRefreshBatchLimit)
+			if err = health.RefreshDailyBatch(ctx, h.DB, owner, ids[:n], h.Box); err != nil {
+				return err
+			}
+			ids = ids[n:]
+		}
+	}
+	return nil
+}
+
+// Single-table UPDATE: MySQL evaluates assignments left to right. Clear the
+// token against the original sent state, then change status. All predicates
+// are evaluated by the database, not against an unlocked Go-side snapshot.
+// Cancellation wins over expiry, expiry over retry, with one statement clock.
+const commandBindingValid = `EXISTS(SELECT 1 FROM device d
+ WHERE d.device_id=device_command.device_id AND d.old_id=device_command.old_id
+ AND d.health_epoch=device_command.epoch AND d.status<>0)`
+const commandExpired = `(expires_at<=CURRENT_TIMESTAMP(6) OR
+ (status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND attempts>=max_attempts))`
+const commandRetryDue = `(status='sent' AND retry_at<=CURRENT_TIMESTAMP(6)
+ AND expires_at>CURRENT_TIMESTAMP(6) AND attempts<max_attempts)`
+
+const maintainDeviceCommandsSQL = `UPDATE device_command SET
+ delivery_token=CASE WHEN ` + commandRetryDue + ` AND ` + commandBindingValid + ` THEN NULL ELSE delivery_token END,
+ status=CASE WHEN NOT ` + commandBindingValid + ` THEN 'cancelled'
+ WHEN ` + commandExpired + ` THEN 'timeout' ELSE 'pending' END
+ WHERE status IN ('pending','sent') AND
+ (NOT ` + commandBindingValid + ` OR ` + commandExpired + ` OR ` + commandRetryDue + `)`
+
+func (h *Handler) maintainDeviceCommands(ctx context.Context) error {
+	_, err := h.DB.ExecContext(ctx, maintainDeviceCommandsSQL)
+	return err
 }
 
 func (h *Handler) RunCapabilities(ctx context.Context) {

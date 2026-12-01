@@ -25,12 +25,14 @@ type RiskConfig struct {
 // The zero value leaves direct test-constructed handlers with their existing
 // environment-injection behavior; production always calls Load().
 type RequestConfig struct {
-	Loaded            bool
-	RequireSigned     bool
-	DurableTelemetry  bool
-	HealthLateLock    bool
-	SOSPriority       bool
-	CareReceiptSecret string
+	Loaded              bool
+	RequireSigned       bool
+	DurableTelemetry    bool
+	HealthLateLock      bool
+	HealthGroup         bool
+	HealthGroupAdaptive bool
+	SOSPriority         bool
+	CareReceiptSecret   string
 }
 
 type Config struct {
@@ -197,12 +199,14 @@ func Load() Config {
 		RateLimit:        ratelimit.Options{MaxKeys: maxKeys, MaxSlots: maxSlots, TrustedProxyCIDRs: proxies},
 		BlobBackend:      strings.ToLower(strings.TrimSpace(getenv("BLOB_BACKEND", "mysql"))),
 		Requests: RequestConfig{
-			Loaded:            true,
-			RequireSigned:     Enabled("YIHE_REQUIRE_SIGNED_DEVICE"),
-			DurableTelemetry:  Enabled("YIHE_DURABLE_TELEMETRY"),
-			HealthLateLock:    Enabled("HEALTH_LATE_DEVICE_LOCK"),
-			SOSPriority:       Enabled("YIHE_SOS_PRIORITY"),
-			CareReceiptSecret: Secret("CARE_RECEIPT_SECRET"),
+			Loaded:              true,
+			RequireSigned:       Enabled("YIHE_REQUIRE_SIGNED_DEVICE"),
+			DurableTelemetry:    Enabled("YIHE_DURABLE_TELEMETRY"),
+			HealthLateLock:      Enabled("HEALTH_LATE_DEVICE_LOCK"),
+			HealthGroup:         Enabled("YIHE_HEALTH_GROUP"),
+			HealthGroupAdaptive: Setting("YIHE_HEALTH_GROUP_ADAPTIVE") != "0",
+			SOSPriority:         Enabled("YIHE_SOS_PRIORITY"),
+			CareReceiptSecret:   Secret("CARE_RECEIPT_SECRET"),
 		},
 		Risk: RiskConfig{
 			ProxyCIDRsFile:  getenv("YIHE_RISK_PROXY_CIDRS_FILE", ""),

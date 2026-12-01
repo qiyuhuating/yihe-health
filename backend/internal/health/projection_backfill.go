@@ -130,6 +130,13 @@ func (t projectionTarget) verifyReader(ctx context.Context, database *sql.DB, bo
 		_, err = stored.OpenSample(box, id, owner, revision)
 		return err
 	}
+	if t.table == "health_sample_latest" {
+		if err := VerifyLatestReferences(ctx, database, box); err != nil {
+			return err
+		}
+		// The ordinary ciphertext key probe must not treat a marker as a value.
+		t.protected += " AND payload_cipher<>0x01"
+	}
 	var stored ProjectionPayload
 	row := database.QueryRowContext(ctx, "SELECT "+keys+","+t.ciphertext+" FROM "+t.table+
 		" WHERE "+t.protected+" ORDER BY "+keys+" LIMIT 1")
