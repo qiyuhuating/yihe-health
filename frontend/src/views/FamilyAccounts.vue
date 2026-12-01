@@ -25,26 +25,26 @@
       </form>
     </div>
     
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="家属添加"
       v-model="createDialogVisible"
       @close="resetCreateForm"
       width="92%" class="admin-record-dialog">
       <FamilyForm :draft="familyForm" :rules="rules" ref="createFormRef" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="createDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="addFamily()">确 定</el-button>
+      <el-button :disabled="saving" @click="createDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="addFamily()">确 定</el-button>
     </span></template>
     </el-dialog>
 
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="家属编辑"
       v-model="editDialogVisible"
       width="92%" class="admin-record-dialog">
-      <FamilyForm editing :draft="familyEditForm" :rules="rules" />
+      <FamilyForm editing :draft="familyEditForm" :rules="rules" ref="editFormRef" />
       <template #footer><span  class="dialog-footer">
-      <el-button @click="editDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="editFamily">确 定</el-button>
+      <el-button :disabled="saving" @click="editDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="editFamily">确 定</el-button>
     </span></template>
     </el-dialog>
 
@@ -128,12 +128,18 @@ const {
 })
 const createDialogVisible = ref(false)
 const editDialogVisible = ref(false)
+const saving = ref(false)
 const familyForm = reactive({
   familyName: '', familyRelation: '', familySex: '',
   familyPhone: '', familyAddress: '', oldPhone: ''
 })
 const familyEditForm = ref<FamilyRow>({})
-const createFormRef = ref<{ resetFields: () => void } | null>(null)
+type ValidatableForm = {
+  validate: () => Promise<boolean> | undefined
+  resetFields: () => void
+}
+const createFormRef = ref<ValidatableForm | null>(null)
+const editFormRef = ref<ValidatableForm | null>(null)
 function checkPhone(_rule: unknown, value: string, callback: (error?: Error) => void) {
   if (!value) return callback(new Error('电话号码不能为空'))
   if (!/^1[3-9]\d{9}$/.test(String(value))) return callback(new Error('电话号码格式不正确'))
@@ -143,31 +149,47 @@ const rules = {
   familyPhone: [{ validator: checkPhone, trigger: 'blur' }],
   oldPhone: [{ validator: checkPhone, trigger: 'blur' }]
 }
-function addFamily() {
-  return writeRecord(
-    'api/v1/family/add', familyForm,
-    '家属已添加，请生成该老人的邀请码，由家属注册并设置登录密码。',
-    async () => {
-      createDialogVisible.value = false
-      await loadFamilyAccounts(true, true)
-    },
-    '添加家属失败，请检查服务连接后重试。'
-  )
+async function addFamily() {
+  if (saving.value) return
+  const valid = await (createFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(false))
+  if (!valid || saving.value) return
+  saving.value = true
+  try {
+    await writeRecord(
+      'api/v1/family/add', familyForm,
+      '家属已添加，请生成该老人的邀请码，由家属注册并设置登录密码。',
+      async () => {
+        createDialogVisible.value = false
+        await loadFamilyAccounts(true)
+      },
+      '添加家属失败，请检查服务连接后重试。'
+    )
+  } finally {
+    saving.value = false
+  }
 }
 function resetCreateForm() { createFormRef.value?.resetFields() }
-function editFamily() {
+async function editFamily() {
+  if (saving.value) return
+  const valid = await (editFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(false))
+  if (!valid || saving.value) return
   const { familyId, familyName, familyRelation, familySex, familyPhone, familyAddress } = familyEditForm.value
   if (familyId == null) return
   const body = { familyId, familyName, familyRelation, familySex, familyPhone, familyAddress }
-  return writeRecord('api/v1/family/updateFamily', body, '家属信息已保存', async () => {
-    editDialogVisible.value = false
-    await loadFamilyAccounts(true, true)
-  })
+  saving.value = true
+  try {
+    await writeRecord('api/v1/family/updateFamily', body, '家属信息已保存', async () => {
+      editDialogVisible.value = false
+      await loadFamilyAccounts(true)
+    })
+  } finally {
+    saving.value = false
+  }
 }
 function deleteFamily(familyId: number | string | undefined) {
   if (familyId === undefined) return
   return deleteRecord('api/v1/family/deleteFamily', { familyId },
-    '确认删除该家属账号？', () => loadFamilyAccounts(true, true))
+    '确认删除该家属账号？', () => loadFamilyAccounts(true))
 }
 function openFamilyEdit(_index: number, row: FamilyRow) {
   familyEditForm.value = { ...row }

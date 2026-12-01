@@ -66,7 +66,7 @@ function stateClass(row: TRecord, field: RecordField): string {
 </script>
 
 <style scoped>
-@media (max-width: 900px) {
+/* Always styled at all viewport widths */
   .admin-record-list { display: grid; gap: 20px; }
   .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; content-visibility: auto; contain-intrinsic-size: auto 220px; }
   .admin-record:first-child { padding-top: 4px; border-top: 0; }
@@ -85,5 +85,4 @@ function stateClass(row: TRecord, field: RecordField): string {
   .admin-record .status-normal { color: var(--care-primary); }
   .admin-record .status-handled { color: var(--care-warning-strong); }
   .admin-record .status-unknown { color: var(--care-text-muted); }
-}
 </style>

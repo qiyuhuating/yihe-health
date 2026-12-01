@@ -1,20 +1,21 @@
 <template>
   <div class="roles" v-loading="isLoading" element-loading-text="正在加载评论…" :aria-busy="isLoading">
 
-    <el-dialog :close-on-click-modal="false"
+    <el-dialog :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
       title="评论回复"
-      v-model="replyDialogVisible">
-      <el-form label-width="80px" :model="replyForm">
+      v-model="replyDialogVisible"
+      width="92%" class="admin-record-dialog">
+      <el-form ref="replyFormRef" label-width="80px" :model="replyForm" :rules="replyRules">
         <el-form-item label="评论" prop="said" >
         <el-input v-model="replyForm.said" disabled="disabled"></el-input>
         </el-form-item>
         <el-form-item label="回复" prop="back">
-        <el-input v-model="replyForm.back"></el-input>
+        <el-input v-model="replyForm.back" type="textarea" :rows="3" placeholder="请输入回复内容"></el-input>
         </el-form-item>
       </el-form>
       <template #footer><span  class="dialog-footer">
-      <el-button @click="replyDialogVisible = false">取 消</el-button>
-      <el-button type="primary" @click="saveReply">确 定</el-button>
+      <el-button :disabled="saving" @click="replyDialogVisible = false">取 消</el-button>
+      <el-button type="primary" :loading="saving" @click="saveReply">确 定</el-button>
     </span></template>
     </el-dialog>
 
@@ -33,8 +34,8 @@
 	  
       <el-table-column label="操作" align="center">
         <template #default="scope" >
-          <el-button v-if="scope.row.back==null" size="small" plain type="primary" :icon="Edit"
-                     @click="openCommentReply(scope.$index, scope.row)">回复
+          <el-button size="small" plain type="primary" :icon="Edit"
+                     @click="openCommentReply(scope.$index, scope.row)">{{ scope.row.back ? '编辑回复' : '回复' }}
           </el-button>
           <el-button size="small" plain type="danger" :icon="Delete" @click="deleteComment(scope.row.saidId)">删除
           </el-button>
@@ -43,8 +44,8 @@
       </el-table-column>
     </el-table>
     <record-cards v-if="mobileLayout && !loadError" :records="comments" :fields='[{"key":"personName","label":"作者"},{"key":"said","label":"评论"},{"key":"back","label":"回复"},{"key":"backTime","label":"回复时间"},{"key":"title","label":"文章标题"}]' label="公告评论" title-key="personName" key-field="saidId" time-key="saidTime">
-      <template #actions="scope"  ><el-button v-if="scope.row.back==null" size="small" plain type="primary" :icon="Edit"
-                     @click="openCommentReply(scope.$index, scope.row)">回复
+      <template #actions="scope"  ><el-button size="small" plain type="primary" :icon="Edit"
+                     @click="openCommentReply(scope.$index, scope.row)">{{ scope.row.back ? '编辑回复' : '回复' }}
           </el-button>
 <el-button size="small" plain type="danger" :icon="Delete" @click="deleteComment(scope.row.saidId)">删除
           </el-button></template>
@@ -64,7 +65,8 @@
 
 <script setup lang="ts">
 import { Delete, Edit } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
+import type { FormInstance } from 'element-plus'
 import { usePagedRecords } from '@/composables/usePagedRecords'
 import { writeRecord, deleteRecord } from '@/composables/recordActions'
 import { useCollectionLayout } from '@/composables/useCollectionLayout'
@@ -86,19 +88,34 @@ const {
   failure: '评论暂时无法加载，请检查服务连接后重试。'
 })
 const replyDialogVisible = ref(false)
+const saving = ref(false)
+const replyFormRef = ref<FormInstance | null>(null)
 const replyForm = ref<ModeratedComment>({ saidId: '', said: '', back: '' })
-function saveReply() {
-  return writeRecord('api/v1/notice-comments/reply', replyForm.value, '回复已保存', async () => {
-    replyDialogVisible.value = false
-    await loadComments(true, true)
-  })
+const replyRules = {
+  back: [{ required: true, whitespace: true, message: '请输入回复内容', trigger: 'blur' }]
+}
+async function saveReply() {
+  if (saving.value) return
+  const valid = await replyFormRef.value?.validate().catch(() => false)
+  if (!valid || saving.value) return
+  saving.value = true
+  try {
+    await writeRecord('api/v1/notice-comments/reply', { ...replyForm.value, back: replyForm.value.back?.trim() ?? '' }, '回复已保存', async () => {
+      replyDialogVisible.value = false
+      await loadComments(true)
+    })
+  } finally {
+    saving.value = false
+  }
 }
 function deleteComment(saidId: number | string) {
   return deleteRecord('api/v1/notice-comments/delete', { saidId },
-    '确认删除该评论？', () => loadComments(true, true))
+    '确认删除该评论？', () => loadComments(true))
 }
-function openCommentReply(_index: number, row: ModeratedComment) {
+async function openCommentReply(_index: number, row: ModeratedComment) {
   replyForm.value = { ...row }
   replyDialogVisible.value = true
+  await nextTick()
+  replyFormRef.value?.clearValidate()
 }
 </script>

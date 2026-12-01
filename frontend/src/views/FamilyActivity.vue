@@ -37,7 +37,7 @@
         <el-button type="primary" @click="showDetails(item)">查看睡眠详情</el-button>
       </article>
     </section>
-    <div v-else-if="mobileLayout" class="family-record-empty">{{ isLoading ? '正在加载活动记录…' : loadError || '暂时没有活动或睡眠记录。' }}</div>
+    <div v-else-if="mobileLayout && !loadError" class="family-record-empty">{{ isLoading ? '正在加载活动记录…' : '暂时没有活动或睡眠记录。' }}</div>
 
     <el-dialog :title="chartName ? chartName + '的睡眠详情' : '睡眠详情'" width="92%" v-model="detailsVisible" @opened="resizeCharts" @closed="disposeCharts">
       <el-alert v-if="chartError" :title="chartError" type="warning" :closable="false" show-icon></el-alert><el-button v-if="chartError" link @click="showDetails({ name: chartName })">重新加载详情</el-button><div v-loading="chartLoading">

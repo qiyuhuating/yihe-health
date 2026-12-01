@@ -1,6 +1,6 @@
 <template>
   <div class="admin-notice">
-    <el-button plain :icon="ArrowLeft" @click="router.push('/operations/overview')">返回运营总览</el-button>
+    <el-button plain :icon="ArrowLeft" @click="goBack">{{ hasHistoryBack ? '返回上一页' : '返回运营总览' }}</el-button>
     <article v-loading="loading" class="notice-panel">
       <div v-if="error" role="alert" class="notice-feedback"><p>{{ error }}</p><el-button plain @click="loadNotice">重新加载公告</el-button></div>
       <template v-else-if="notice">
@@ -29,6 +29,12 @@ import { noticeImageUrl, type NoticeRecord, type NoticePicture, type NoticeComme
 
 const route = useRoute()
 const router = useRouter()
+const historyState = typeof window !== 'undefined' ? (window.history.state as { back?: unknown } | null) : null
+const hasHistoryBack = Boolean(historyState?.back)
+function goBack() {
+  if (hasHistoryBack) router.back()
+  else void router.push('/operations/overview')
+}
 const notice = ref<NoticeRecord | null>(null)
 const pictures = ref<NoticePicture[]>([])
 const comments = ref<NoticeComment[]>([])

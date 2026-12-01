@@ -14,9 +14,9 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', redirect: '/sign-in' },
-    { path: '/setup', component: () => import('./views/Setup.vue') },
-    { path: '/sign-in', component: () => import('./views/Login.vue') },
-    { path: '/join-family', component: () => import('./views/Register.vue') },
+    { path: '/setup', meta: { title: '初始设置' }, component: () => import('./views/Setup.vue') },
+    { path: '/sign-in', meta: { title: '登录' }, component: () => import('./views/Login.vue') },
+    { path: '/join-family', meta: { title: '家属注册' }, component: () => import('./views/Register.vue') },
     {
       path: '/family-portal',
       component: () => import('./views/FamilyPortal.vue'),

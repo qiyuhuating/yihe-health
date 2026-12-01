@@ -20,16 +20,6 @@ body {
   box-sizing: border-box;
 }
 
-/* Legacy token aliases preserved for backwards compatibility across views. */
-:root {
-  --care-ink: var(--care-text);
-  --care-muted: var(--care-text-muted);
-  --care-primary-dark: var(--care-brand-dark);
-  --care-line: var(--care-border);
-  --care-shadow: var(--care-shadow-sm);
-  --care-control-line: var(--care-control-border);
-}
-
 #app .el-button--primary.is-disabled {
   background: var(--care-surface-muted);
   border-color: var(--care-disabled-border);
@@ -53,11 +43,6 @@ html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disab
 html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disabled, .is-loading, .navigation-toggle, .el-dialog__headerbtn, .el-message-box__headerbtn, .el-input-group__append *):active {
   transform: scale(.97);
   transition-duration: 160ms;
-}
-
-:focus-visible {
-  outline: var(--care-focus-width) solid var(--care-focus-color);
-  outline-offset: 2px;
 }
 
 #app .el-button--primary,

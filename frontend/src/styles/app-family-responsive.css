@@ -151,10 +151,3 @@ html.large-text .care-header { min-height: 80px; height: auto; }
   html.large-text .care-header { min-height: 72px; }
   html.large-text .care-family .workspace-main { padding-right: 12px; padding-left: 12px; }
 }
-
-:root {
-  --el-color-primary: var(--care-primary);
-  --el-color-success: var(--care-primary);
-  --el-font-family: var(--care-font-family);
-  --el-border-radius-base: 8px;
-}

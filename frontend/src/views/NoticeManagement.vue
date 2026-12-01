@@ -16,8 +16,9 @@
         <el-table-column type="index" label="序号" width="80" align="center"></el-table-column>
         <el-table-column prop="title" label="公告标题" min-width="260" show-overflow-tooltip></el-table-column>
         <el-table-column prop="time" label="发布时间" width="190" align="center"></el-table-column>
-        <el-table-column label="操作" width="180" align="center">
+        <el-table-column label="操作" width="240" align="center">
           <template #default="scope" >
+            <el-button size="small" plain @click="getDetail(scope.row)">查看</el-button>
             <el-button size="small" @click="handleEdit(scope.$index, scope.row)">编辑</el-button>
             <el-button size="small" type="danger" :disabled="deletingId !== null" @click="handleDelete(scope.$index, scope.row)">删除</el-button>
           </template>
@@ -150,7 +151,7 @@ async function handleDelete(_index: number, row: NoticeRecord) {
     const { data } = await api.post<Envelope>('api/v1/notices/delete', { textId: row.textId })
     accepted(data)
     ElMessage.success('公告已删除')
-    await loadNotices(true, true)
+    await loadNotices(true)
   } catch (error) {
     ElMessage.error(apiErrorMessage(error, '公告暂时无法删除，请重试'))
   } finally { deletingId.value = null }

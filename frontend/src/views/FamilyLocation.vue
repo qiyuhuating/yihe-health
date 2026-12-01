@@ -40,7 +40,7 @@
         <el-button type="primary" @click="showLocation(item)">在地图中查看位置</el-button>
       </article>
     </section>
-    <div v-else-if="mobileLayout && !isLoading" class="family-record-empty">{{ loadError || '暂时没有位置和安全记录。' }}</div>
+    <div v-else-if="mobileLayout && !isLoading && !loadError" class="family-record-empty">暂时没有位置和安全记录。</div>
     <position-map :selection="selectedLocation" />
   </div>
 
