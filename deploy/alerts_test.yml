@@ -150,6 +150,8 @@ tests:
     input_series:
       - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="/api/v1/residents",method="GET",status="200"}'
         values: '0+10x25'
+      - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="static",method="GET",status="200"}'
+        values: '0+200x25'
       - series: 'yihe_http_requests_total{job="yihe",instance="app:8080",route="/api/v1/residents",method="GET",status="500"}'
         values: '0+2x25'
     alert_rule_test:

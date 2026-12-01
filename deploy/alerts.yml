@@ -99,7 +99,7 @@ groups:
           summary: "SOS gateway dispatch enabled but trusted delivery receipts cannot be validated"
           description: "The gateway may accept messages but the system cannot confirm delivery. Repair the receipt secret and use human fallback."
       - alert: YiheAPIHigh5xxRate
-        expr: (sum by(job,instance)(rate(yihe_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum by(job,instance)(rate(yihe_http_requests_total[5m])), 1e-6)) > 0.05 and on(job,instance) (sum by(job,instance)(increase(yihe_http_requests_total{status=~"5.."}[5m])) >= 5)
+        expr: (sum by(job,instance)(rate(yihe_http_requests_total{route=~".*/api/v1/.*",status=~"5.."}[5m])) / clamp_min(sum by(job,instance)(rate(yihe_http_requests_total{route=~".*/api/v1/.*"}[5m])), 1e-6)) > 0.05 and on(job,instance) (sum by(job,instance)(increase(yihe_http_requests_total{route=~".*/api/v1/.*",status=~"5.."}[5m])) >= 5)
         for: 2m
         labels:
           severity: critical
