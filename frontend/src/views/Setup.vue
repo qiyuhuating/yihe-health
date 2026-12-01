@@ -1,7 +1,7 @@
 <template>
   <main class="setup-page">
     <section class="setup-story" aria-label="颐和">
-      <img src="/static/brand/yihe-logo-512.webp" width="280" height="280" alt="颐和山水标志">
+      <img src="/static/brand/yihe-logo-512.webp" width="280" height="280" alt="颐和山水标志" decoding="async">
       <p>岁月有伴，日常安宁</p>
       <h1>从此刻，<br>安放每一份牵挂。</h1>
     </section>
@@ -31,6 +31,7 @@ import { api } from '../api/client'
 import { loadSession } from '../auth'
 import { createAdministrator } from '../desktop'
 import { setupFailureMessage } from '../api/setupFailure'
+import { validatePasswordByteLimit, validatePasswordComplexity, validatePhone } from '../utils/validation'
 
 const router = useRouter()
 const form = ref<FormInstance | null>(null)
@@ -39,8 +40,13 @@ const busy = ref(false)
 const error = ref('')
 const rules = {
   name: [{ required: true, message: '请输入称呼', trigger: 'blur' }],
-  phone: [{ pattern: /^1\d{10}$/, required: true, message: '请输入有效的 11 位手机号', trigger: 'blur' }],
-  password: [{ pattern: /^(?=.*[A-Za-z])(?=.*\d).{12,20}$/, required: true, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' }]
+  phone: [{ required: true, message: '请输入有效的 11 位手机号', trigger: 'blur' }, { validator: validatePhone, trigger: 'blur' }],
+  password: [
+    { required: true, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' },
+    { min: 12, max: 20, message: '请设置 12–20 位含字母和数字的密码', trigger: 'blur' },
+    { validator: validatePasswordComplexity, trigger: 'blur' },
+    { validator: validatePasswordByteLimit, trigger: 'blur' }
+  ]
 }
 async function submit() {
   if (busy.value) return

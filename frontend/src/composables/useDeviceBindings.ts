@@ -1,4 +1,4 @@
-import { onBeforeUnmount, watch } from 'vue'
+import { markRaw, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { accepted, type Envelope } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
@@ -40,7 +40,7 @@ export function useDeviceBindings(state: DeviceState, post: DevicePost) {
       const { data } = await post<BindCodeListResponse>('bindCodeList', { oldId })
       // The dialog may now belong to another resident.
       if (disposed || revision !== bindCodeRequest || !state.bindCodeDialogVisible || String(state.bindOldId) !== String(oldId)) return
-      state.bindCodeList = Array.isArray(data.bindCodes) ? data.bindCodes : []
+      state.bindCodeList = markRaw(Array.isArray(data.bindCodes) ? data.bindCodes : [])
     } catch (error) {
       if (!disposed && revision === bindCodeRequest && state.bindCodeDialogVisible) {
         ElMessage({ type: 'error', message: apiErrorMessage(error, '请求未完成，请重试') })

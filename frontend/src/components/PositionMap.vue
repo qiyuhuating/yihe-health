@@ -22,14 +22,14 @@
       @load="finishMapLoad($event, false)" @error="finishMapLoad($event, true)"
       title="高德地图 · 设备最近上报位置" loading="eager" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"
       allowfullscreen></iframe>
-    <div v-show="!online" ref="canvas" class="position-map-canvas" :class="{ 'has-location': valid }" role="region" aria-label="离线位置标记"></div>
+    <div v-show="!online" ref="canvas" class="position-map-canvas" :class="{ 'has-location': valid }" :inert="!valid" role="region" aria-label="离线位置标记"></div>
     <p v-if="valid" class="position-map-note">{{ describePositionContext(selection ?? {}) }}</p>
     <p class="position-map-note" role="status">{{ message }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import L from 'leaflet'
 import { useMapFrameLoad } from '../composables/useMapFrameLoad'
 import 'leaflet/dist/leaflet.css'
@@ -43,7 +43,7 @@ interface PositionSelection extends PositionContext {
   name?: string
 }
 const props = defineProps({ selection: { type: Object as PropType<PositionSelection | null>, default: null } })
-const canvas = ref<HTMLElement | null>(null)
+const canvas = shallowRef<HTMLElement | null>(null)
 const online = ref(false)
 const { frame, iframeKey, mapLoading, mapLoadError, startMapLoad, finishMapLoad, resetFrameLoad } = useMapFrameLoad()
 const valid = computed(() => {
@@ -76,10 +76,20 @@ function scheduleResize () {
     map?.invalidateSize({ animate: false })
   })
 }
+function ensureMap () {
+  if (map || !canvas.value) return
+  map = L.map(canvas.value, { scrollWheelZoom: false, attributionControl: true, zoomControl: false }).setView([30, 110], 5)
+  L.control.zoom({ zoomInTitle: '放大地图', zoomOutTitle: '缩小地图' }).addTo(map)
+  // The offline marker has no provider tiles, so keep Leaflet branding out of its controls.
+  map.attributionControl.setPrefix(false)
+  observer = new ResizeObserver(scheduleResize)
+  observer.observe(canvas.value)
+}
 function updateLocation () {
-  if (!map) return
   if (marker) { marker.remove(); marker = null }
   if (!valid.value || !props.selection) { disableOnlineMap(); return }
+  ensureMap()
+  if (!map) return
   const point: L.LatLngTuple = [Number(props.selection.lat), Number(props.selection.lng)]
   map.setView(point, 15, { animate: false })
   marker = L.circleMarker(point, { radius: 9, color: '#fff', weight: 3, fillColor: '#215c4a', fillOpacity: 1 }).addTo(map)
@@ -88,25 +98,19 @@ function updateLocation () {
   marker.bindTooltip(label, { direction: 'top', permanent: true, offset: [0, -12] })
 }
 function enableOnlineMap () {
-  if (!map || !valid.value || mapPreferences.provider !== 'amap') return
+  if (!valid.value || mapPreferences.provider !== 'amap') return
   online.value = true
   startMapLoad()
 }
 function disableOnlineMap () {
   resetFrameLoad()
   online.value = false
-  scheduleResize()
+  if (map) scheduleResize()
 }
 onMounted(() => {
-  if (!canvas.value) return
-  map = L.map(canvas.value, { scrollWheelZoom: false, attributionControl: true, zoomControl: false }).setView([30, 110], 5)
-  L.control.zoom({ zoomInTitle: '放大地图', zoomOutTitle: '缩小地图' }).addTo(map)
-  // The offline marker has no provider tiles, so keep Leaflet branding out of its controls.
-  map.attributionControl.setPrefix(false)
-  observer = new ResizeObserver(scheduleResize)
-  observer.observe(canvas.value)
+  if (!valid.value) return
   updateLocation()
-  if (valid.value && mapPreferences.provider === 'amap' && mapPreferences.loadOnlineAutomatically) enableOnlineMap()
+  if (mapPreferences.provider === 'amap' && mapPreferences.loadOnlineAutomatically) enableOnlineMap()
 })
 watch(() => [props.selection?.lng, props.selection?.lat, props.selection?.name] as const, updateLocation)
 watch(() => [mapPreferences.provider, mapPreferences.loadOnlineAutomatically, valid.value] as const, () => {
