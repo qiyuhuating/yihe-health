@@ -11,7 +11,7 @@ import (
 )
 
 func TestContinuousFencePointPresence(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	h := testHandler(t, pool)
 	seedDevice(t, pool)
 	for _, point := range []any{"absent", nil, []any{nil, 30}} {

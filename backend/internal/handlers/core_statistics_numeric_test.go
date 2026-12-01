@@ -14,7 +14,7 @@ import (
 )
 
 func TestContinuousDailyConflictSurvivesLaterSnapshot(t *testing.T) {
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	h := testHandler(t, pool)

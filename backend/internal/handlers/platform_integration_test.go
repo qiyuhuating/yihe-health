@@ -17,7 +17,7 @@ import (
 
 func secureHandler(t *testing.T) *Handler {
 	t.Helper()
-	pool := dbtest.MySQL(t)
+	pool := dbtest.Fixture(t)
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	cfg := config.Config{DataKey: key, SessionBackend: "database"}
 	store := session.NewStore(time.Hour)
