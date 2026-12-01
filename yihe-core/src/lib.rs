@@ -3,6 +3,10 @@
 
 mod baseline;
 mod ffi;
+#[cfg(feature = "next-experimental")]
+pub mod rolling;
+#[cfg(feature = "next-experimental")]
+pub mod rules;
 mod simd;
 
 /// Identity of one instantaneous heart-rate series. The caller must resolve and
