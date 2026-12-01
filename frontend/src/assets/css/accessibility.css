@@ -11,6 +11,11 @@
   border: 0 !important;
 }
 
+:focus-visible {
+  outline: var(--care-focus-width) solid var(--care-focus-color);
+  outline-offset: var(--care-focus-offset);
+}
+
 #app :is(.care-app, .auth-page, .register-page) :where(
   button,
   a[href],
@@ -64,4 +69,30 @@ html.reduce-motion body *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: var(--care-focus-width) solid Highlight;
+    outline-offset: var(--care-focus-offset);
+  }
+
+  #app .el-button,
+  #app .el-input__wrapper,
+  #app .el-select__wrapper,
+  #app .el-textarea__inner,
+  #app .el-input-group,
+  #app .el-dialog,
+  #app .roles,
+  #app .collection-panel,
+  #app .collection-metrics article,
+  #app .family-record-card {
+    border: 1px solid ButtonBorder;
+  }
+
+  #app .el-button--primary,
+  #app .el-switch.is-checked .el-switch__core,
+  #app .el-radio__input.is-checked .el-radio__inner {
+    forced-color-adjust: auto;
+  }
 }

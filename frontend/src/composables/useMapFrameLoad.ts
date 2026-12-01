@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 
 export function useMapFrameLoad () {
   const mapLoading = ref(false)
@@ -33,5 +33,6 @@ export function useMapFrameLoad () {
     mapLoadError.value = false
     mapLoading.value = false
   }
+  if (getCurrentScope()) onScopeDispose(resetFrameLoad)
   return { frame, iframeKey, mapLoading, mapLoadError, startMapLoad, finishMapLoad, resetFrameLoad }
 }

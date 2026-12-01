@@ -3,6 +3,7 @@ import type { EChartsType } from 'echarts/core'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
 import { applyRecordChartOptions, type ChartOptions } from '../charts/recordChartOptions'
+import { useTextSizePreference } from './useTextSizePreference'
 
 interface ChartData {
   createTimes?: unknown[]
@@ -23,6 +24,9 @@ export function useRecordCharts() {
   const primaryChartElement = shallowRef<HTMLElement | null>(null)
   const secondaryChartElement = shallowRef<HTMLElement | null>(null)
   const charts: EChartsType[] = []
+  const renderedCharts: Array<{ chart: EChartsType; options: ChartOptions }> = []
+  const { largeText, highContrast } = useTextSizePreference()
+  let currentKind: 'vitals' | 'activity' | null = null
   let frame: number | null = null
   let observer: ResizeObserver | null = null
   let request: AbortController | null = null
@@ -35,6 +39,8 @@ export function useRecordCharts() {
     observer = null
     for (const chart of charts) if (!chart.isDisposed()) chart.dispose()
     charts.length = 0
+    renderedCharts.length = 0
+    currentKind = null
   }
 
   function cancelRecordRequest() {
@@ -63,6 +69,8 @@ export function useRecordCharts() {
 
   async function showRecordDetails(kind: 'vitals' | 'activity', oldId: string | number, name: string) {
     cancelRecordRequest()
+    if (currentKind !== null && currentKind !== kind) disposeCharts()
+    currentKind = kind
     const controller = new AbortController()
     request = controller
     chartName.value = name || ''
@@ -88,6 +96,7 @@ export function useRecordCharts() {
       if (!active()) return
       const subtitle = vital ? chartName.value + ' · ' + (data.time || '') : chartName.value
 
+      renderedCharts.length = 0
       function render(element: HTMLElement | null, options: ChartOptions) {
         if (!element || !active()) return
         // Capping backing-store scale at 2 avoids 3x/4x canvas memory and
@@ -101,6 +110,7 @@ export function useRecordCharts() {
             observer.observe(element)
           }
         }
+        renderedCharts.push({ chart, options })
         applyRecordChartOptions(chart, options)
       }
 
@@ -123,6 +133,15 @@ export function useRecordCharts() {
       cancelRecordRequest()
       disposeCharts()
     }
+  })
+  watch([largeText, highContrast], () => {
+    if (unmounted || !detailsVisible.value) return
+    void nextTick().then(() => {
+      if (unmounted || !detailsVisible.value) return
+      for (const { chart, options } of renderedCharts) {
+        if (!chart.isDisposed()) applyRecordChartOptions(chart, options)
+      }
+    })
   })
   onMounted(() => window.addEventListener('resize', resizeCharts))
   onBeforeUnmount(() => {

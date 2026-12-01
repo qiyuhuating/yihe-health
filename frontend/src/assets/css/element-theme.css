@@ -4,7 +4,7 @@
   border-radius: 12px;
 }
 #app .care-app .el-table th {
-  padding: 15px 0;
+  padding: 14px 0;
   font-size: 14px;
   letter-spacing: 0.02em;
   background: var(--care-surface-muted);
@@ -46,8 +46,8 @@
   min-height: var(--care-target-min);
 }
 #app .care-app .el-input__inner {
-  min-height: var(--care-target-primary);
-  height: var(--care-target-primary);
+  min-height: calc(var(--care-control-height) - 2px);
+  height: calc(var(--care-control-height) - 2px);
 }
 #app .care-app .el-textarea__inner {
   font: inherit;
@@ -62,7 +62,7 @@
   padding-top: 8px;
   color: var(--care-danger);
   line-height: 1.6;
-  font-size: 14px;
+  font-size: 15px;
 }
 #app .care-app .el-dialog {
   display: flex;

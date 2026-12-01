@@ -34,7 +34,7 @@
       <p v-if="history.loading" role="status">正在读取记录…</p>
       <p v-if="history.error" role="alert" class="care-error">{{ history.error }}</p>
       <ol v-if="!history.loading && !history.error" class="care-history">
-        <li v-for="(event, index) in history.events" :key="index">
+        <li v-for="event in history.events" :key="`${event.createdAt}:${event.actor}:${event.action}`">
           <strong>{{ event.action }}</strong> · {{ localTime(event.createdAt) }}
           <small>操作者：{{ event.actor }}</small>
           <p>{{ event.note || '无补充说明' }}</p>
