@@ -97,7 +97,7 @@ const replyRules = {
 async function saveReply() {
   if (saving.value) return
   const valid = await replyFormRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || saving.value) return
   saving.value = true
   try {
     await writeRecord('api/v1/notice-comments/reply', { ...replyForm.value, back: replyForm.value.back?.trim() ?? '' }, '回复已保存', async () => {

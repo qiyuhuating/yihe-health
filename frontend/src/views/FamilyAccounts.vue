@@ -150,8 +150,8 @@ const rules = {
 }
 async function addFamily() {
   if (saving.value) return
-  const valid = await (createFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(true))
-  if (!valid) return
+  const valid = await (createFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(false))
+  if (!valid || saving.value) return
   saving.value = true
   try {
     await writeRecord(
@@ -170,8 +170,8 @@ async function addFamily() {
 function resetCreateForm() { createFormRef.value?.resetFields() }
 async function editFamily() {
   if (saving.value) return
-  const valid = await (editFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(true))
-  if (!valid) return
+  const valid = await (editFormRef.value?.validate()?.catch(() => false) ?? Promise.resolve(false))
+  if (!valid || saving.value) return
   const { familyId, familyName, familyRelation, familySex, familyPhone, familyAddress } = familyEditForm.value
   if (familyId == null) return
   const body = { familyId, familyName, familyRelation, familySex, familyPhone, familyAddress }
