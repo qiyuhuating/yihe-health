@@ -72,7 +72,7 @@ run(async ({ page, context, base, report, setRole, setSignedIn, setMode }) => {
   await page.getByRole('button', {name:'登录',exact:true}).click();
   await page.waitForURL(url => url.hash==='#/family-portal/overview');
   check(report, 'Login refreshes server session before navigation', page.url().endsWith('#/family-portal/overview'));
-  await page.getByRole('button', {name:'退出',exact:true}).click();
+  await page.getByRole('button', {name:'退出登录',exact:true}).click();
   await page.locator('.el-message-box').getByRole('button', {name:'退出',exact:true}).click();
   await page.waitForURL(url => url.hash==='#/sign-in');
   check(report, 'Logout calls server and clears local display cache', await page.evaluate(() => !localStorage.getItem('familyPhone')));
