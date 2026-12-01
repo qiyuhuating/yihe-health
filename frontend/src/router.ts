@@ -65,19 +65,42 @@ function wrongPortal(account: SessionAccount, familyPage: boolean): boolean {
   return (account.role === 'FAMILY') !== familyPage
 }
 
+type NetworkInformationLike = { saveData?: boolean; effectiveType?: string }
+type IdleWindow = Window & {
+  requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+}
+
+function shouldPrefetchChunks(): boolean {
+  if (typeof navigator === 'undefined') return true
+  const conn = (navigator as Navigator & { connection?: NetworkInformationLike }).connection
+  if (!conn) return true
+  if (conn.saveData) return false
+  return conn.effectiveType !== '2g' && conn.effectiveType !== 'slow-2g'
+}
+
 // vue-router starts downloading a route's lazy chunks only after every beforeEach guard has
-// settled, so the session request and the page chunk used to run back to back. Starting the
-// dynamic import here lets them overlap; the module loader dedupes the router's own later call.
+// settled, so the session request and the page chunk used to run back to back. Scheduling the
+// dynamic import during idle time lets them overlap on fast connections while avoiding contention
+// on slow or data-saver networks.
 function prefetchRouteChunks (to: RouteLocationNormalized): void {
-  for (const record of to.matched) {
-    const loader: unknown = record.components?.default
-    // Same test vue-router uses to tell a lazy loader from an already-resolved component.
-    if (typeof loader !== 'function' || 'displayName' in loader || 'props' in loader || '__vccOpts' in loader) continue
-    try {
-      void Promise.resolve((loader as () => unknown)()).catch(() => undefined)
-    } catch {
-      // The router reports a failed chunk itself (see router.onError) when it loads the route.
+  if (!shouldPrefetchChunks()) return
+  const run = () => {
+    for (const record of to.matched) {
+      const loader: unknown = record.components?.default
+      // Same test vue-router uses to tell a lazy loader from an already-resolved component.
+      if (typeof loader !== 'function' || 'displayName' in loader || 'props' in loader || '__vccOpts' in loader) continue
+      try {
+        void Promise.resolve((loader as () => unknown)()).catch(() => undefined)
+      } catch {
+        // The router reports a failed chunk itself (see router.onError) when it loads the route.
+      }
     }
+  }
+  const win = typeof window !== 'undefined' ? (window as IdleWindow) : null
+  if (win && typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(run, { timeout: 150 })
+  } else {
+    setTimeout(run, 0)
   }
 }
 

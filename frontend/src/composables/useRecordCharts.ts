@@ -2,7 +2,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import type { EChartsType } from 'echarts/core'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/httpContract'
-import { applyRecordChartOptions, type ChartOptions } from '../charts/recordChartOptions'
+import { applyRecordChartOptions, readChartTheme, type ChartOptions } from '../charts/recordChartOptions'
 import { useTextSizePreference } from './useTextSizePreference'
 
 interface ChartData {
@@ -96,6 +96,7 @@ export function useRecordCharts() {
       if (!active()) return
       const subtitle = vital ? chartName.value + ' · ' + (data.time || '') : chartName.value
 
+      const theme = readChartTheme()
       renderedCharts.length = 0
       function render(element: HTMLElement | null, options: ChartOptions) {
         if (!element || !active()) return
@@ -111,7 +112,7 @@ export function useRecordCharts() {
           }
         }
         renderedCharts.push({ chart, options })
-        applyRecordChartOptions(chart, options)
+        applyRecordChartOptions(chart, options, theme)
       }
 
       render(primaryChartElement.value, vital
@@ -135,11 +136,12 @@ export function useRecordCharts() {
     }
   })
   watch([largeText, highContrast], () => {
-    if (unmounted || !detailsVisible.value) return
+    if (unmounted || !detailsVisible.value || !renderedCharts.length) return
     void nextTick().then(() => {
       if (unmounted || !detailsVisible.value) return
+      const theme = readChartTheme()
       for (const { chart, options } of renderedCharts) {
-        if (!chart.isDisposed()) applyRecordChartOptions(chart, options)
+        if (!chart.isDisposed()) applyRecordChartOptions(chart, options, theme)
       }
     })
   })

@@ -29,7 +29,7 @@
         <el-pagination @size-change="handleSizeChange" @current-change="changePage" v-model:current-page="currentPage" :page-size="pageSize" layout="total, prev, pager, next" :pager-count="5" :total="total"></el-pagination>
       </div>
     </section>
-    <el-dialog title="展示图片预览" v-model="previewVisible"><img class="gallery-preview" :src="previewUrl" alt="选中的展示图片" decoding="async"></el-dialog>
+    <el-dialog title="展示图片预览" v-model="previewVisible"><img class="gallery-preview" :src="previewUrl" alt="选中的展示图片" loading="lazy" decoding="async"></el-dialog>
 
     <details class="upload-panel"><summary class="image-maintenance-summary">更多展示图片设置<span>公告附图请在公告编辑中添加</span></summary><div class="image-maintenance-body">
       <div class="upload-heading"><div><h2>公告图片</h2><p>维护独立的展示图片，JPG 格式，单张不超过8MB。</p></div></div>
@@ -53,6 +53,7 @@
 .announcement-actions > .el-button { min-height: var(--care-control-height); }
 .announcement-list-panel .el-table { width: 100% !important; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding-top: 18px; }
+.managed-notice { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .upload-panel { padding-bottom: 18px; }
 .upload-footer { display: flex; justify-content: flex-end; margin-top: 18px; }
 @media (max-width: 760px) { .announcement-list-panel, .upload-panel { padding: 18px 14px; } .announcement-toolbar { align-items: stretch; flex-direction: column; } .announcement-actions { width: 100%; } .pagination-wrap { justify-content: flex-start; overflow-x: auto; } }

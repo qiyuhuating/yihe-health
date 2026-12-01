@@ -62,7 +62,7 @@
 </template>
 <style scoped>
 .mobile-announcements { display: none; }
-.mobile-notice { display: flex; width: 100%; min-height: 88px; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 0; background: transparent; border: 0; border-top: 1px solid var(--care-border-subtle); font: inherit; text-align: left; color: var(--care-text); cursor: pointer; }
+.mobile-notice { display: flex; width: 100%; min-height: 88px; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 0; background: transparent; border: 0; border-top: 1px solid var(--care-border-subtle); font: inherit; text-align: left; color: var(--care-text); cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 88px; }
 .mobile-notice span { min-width: 0; }
 .mobile-notice strong { display: block; font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
 .mobile-notice time { display: block; margin-top: 6px; font-size: 14px; color: var(--care-text-muted); }

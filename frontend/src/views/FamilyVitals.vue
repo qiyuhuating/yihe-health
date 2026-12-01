@@ -116,5 +116,6 @@ onBeforeUnmount(reads.dispose)
 <style scoped>
 .health-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .rate-chart { width: 100%; min-width: 0; height: 320px; border: 1px solid var(--care-border-soft); border-radius: 12px; background: #fbfcf8; }
+.family-record-card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 @media (max-width: 760px) { .health-chart-grid { grid-template-columns: 1fr; gap: 16px; } .rate-chart { height: 280px; } }
 </style>
