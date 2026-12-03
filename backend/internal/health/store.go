@@ -58,6 +58,7 @@ func SaveBatch(ctx context.Context, tx *sql.Tx, o Owner, samples []Sample) (int6
 type PreparedBatch struct {
 	input                               []preparedSample
 	minimumVersion                      int64
+	payloadBytes                        int // sum of immutable canonical payload lengths
 	requireAllNew                       bool
 	projectionBefore, projectionThrough int64
 	prepared                            ownerPreparation
@@ -81,6 +82,7 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 	input := make([]preparedSample, 0, len(samples))
 	values := make([]float64, len(samples))
 	minimumVersion := samples[0].Version
+	payloadBytes := 0
 	// Modest chunks reduce repeated growth for ordinary records. An oversized
 	// allocation is not retained for subsequent records.
 	var arena []byte
@@ -125,8 +127,9 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 		// for committed projections, but never retain caller metadata.
 		s.Metadata = nil
 		input = append(input, preparedSample{payload: b, sample: s})
+		payloadBytes += len(b)
 	}
-	return PreparedBatch{input: input, minimumVersion: minimumVersion}, nil
+	return PreparedBatch{input: input, minimumVersion: minimumVersion, payloadBytes: payloadBytes}, nil
 }
 
 // ownerPreparation is a one-shot, nonauthoritative identity plan. It does not

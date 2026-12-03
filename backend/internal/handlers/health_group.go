@@ -46,7 +46,8 @@ func (a *healthWriteAdmission) takeHealthGroup(req *healthBatchRequest, batch *h
 		return nil, health.PreparedBatch{}
 	}
 	if useBudget {
-		leader, total := batch.GroupWorkUnits(), batch.GroupWorkUnits()+candidate.upload.batch.GroupWorkUnits()
+		leader := batch.GroupWorkUnits()
+		total := leader + candidate.upload.batch.GroupWorkUnits()
 		if !a.groupBudget.allow(time.Now(), leader, total) {
 			a.mu.Unlock()
 			observability.Default.Add("yihe_health_group_budget_denied_total", 1)

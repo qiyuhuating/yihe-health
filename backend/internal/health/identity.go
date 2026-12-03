@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"yihe-care/internal/jsonscan"
 )
@@ -50,6 +51,8 @@ func assignBatchIdentities(o Owner, input []preparedSample) {
 	}
 	var stack [512]byte
 	var encoded [64]byte
+	var ids strings.Builder
+	ids.Grow(len(input) * 64)
 	b := append(stack[:0], '[')
 	b = strconv.AppendInt(b, o.OldID, 10)
 	b = append(b, ',')
@@ -77,7 +80,14 @@ func assignBatchIdentities(o Owner, input []preparedSample) {
 		hash := sha256.Sum256(b)
 		hex.Encode(encoded[:], hash[:])
 		input[i].key = hash
-		input[i].id, input[i].revision = string(encoded[:]), 0
+		ids.Write(encoded[:])
+		input[i].revision = 0
+	}
+	// Immutable batch-owned hex storage: one allocation instead of one per
+	// sample. Individual IDs retain only a bounded (at most 200*64) slab.
+	hexIDs := ids.String()
+	for i := range input {
+		input[i].id = hexIDs[i*64 : (i+1)*64]
 	}
 }
 
