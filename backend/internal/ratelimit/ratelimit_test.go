@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,7 +38,7 @@ func TestSlidingWindowDifferential(t *testing.T) {
 				t.Fatalf("limit=%d at=%d got=%v want=%v size=%d wantSize=%d", limit, i, got, want, queue.size, len(reference))
 			}
 			for j, at := range reference {
-				if queue.times[(queue.head+j)%len(queue.times)] != at {
+				if queue.times[(queue.head+j)%len(queue.times)] != at.Sub(clockOrigin) {
 					t.Fatal("FIFO order changed")
 				}
 			}
@@ -66,7 +67,7 @@ func TestSlidingWindowSparseCapacityAndWrappedGrowth(t *testing.T) {
 	if !w.allowBudget(now.Add(window), w.limit) || w.head != 1 {
 		t.Fatal("fixture did not wrap")
 	}
-	if !w.allowBudget(now.Add(window), w.limit) || len(w.times) != 4 || w.head != 0 || !w.times[0].Equal(now.Add(time.Minute)) {
+	if !w.allowBudget(now.Add(window), w.limit) || len(w.times) != 4 || w.head != 0 || w.times[0] != now.Add(time.Minute).Sub(clockOrigin) {
 		t.Fatal("wrapped growth lost chronological order")
 	}
 	for i := w.size; i < 60; i++ {
@@ -131,12 +132,14 @@ func TestLimiterSweepAndClose(t *testing.T) {
 	l := New()
 	defer l.Close()
 	now := time.Now()
-	ip := "192.0.2.1"
+	ip := netip.MustParseAddr("192.0.2.1")
 	shard := l.shard(ip)
 	expired, active := limitKey{ip, "expired"}, limitKey{ip, "active"}
-	shard.hits[expired] = &hitWindow{times: []time.Time{now.Add(-window)}, size: 1, limit: 1, entry: shard.order.PushBack(expired)}
+	shard.hits[expired] = &hitWindow{times: []time.Duration{now.Add(-window).Sub(clockOrigin)}, size: 1, limit: 1, key: expired}
 	// A wrapped FIFO with an old first hit and a recent last hit must survive.
-	shard.hits[active] = &hitWindow{times: []time.Time{now, now.Add(-window)}, head: 1, size: 2, limit: 2, entry: shard.order.PushBack(active)}
+	shard.hits[active] = &hitWindow{times: []time.Duration{now.Sub(clockOrigin), now.Add(-window).Sub(clockOrigin)}, head: 1, size: 2, limit: 2, key: active}
+	shard.hits[expired].entry = shard.order.PushBack(shard.hits[expired])
+	shard.hits[active].entry = shard.order.PushBack(shard.hits[active])
 	shard.slots = 3
 	l.sweep(now)
 	if shard.slots != 2 || shard.order.Len() != 1 {
@@ -174,10 +177,10 @@ func TestLimiterReclaimsOldestAndPreservesActiveQuota(t *testing.T) {
 	if !l.Allow(r) {
 		t.Fatal("initial quota")
 	}
-	s := l.shard("192.0.2.1")
-	key := limitKey{"192.0.2.1", r.URL.Path}
+	s := l.shard(netip.MustParseAddr("192.0.2.1"))
+	key := limitKey{netip.MustParseAddr("192.0.2.1"), r.URL.Path}
 	s.mu.Lock()
-	s.hits[key].times[0] = time.Now().Add(-window)
+	s.hits[key].times[0] = time.Now().Add(-window).Sub(clockOrigin)
 	s.mu.Unlock()
 	r.URL.Path = "/api/v1/auth/login"
 	if !l.Allow(r) {
@@ -201,12 +204,12 @@ func TestLimiterExpiryFollowsAcceptedHitsOnly(t *testing.T) {
 	if !l.Allow(r) {
 		t.Fatal("first quota")
 	}
-	a := limitKey{"192.0.2.1", r.URL.Path}
+	a := limitKey{netip.MustParseAddr("192.0.2.1"), r.URL.Path}
 	r.URL.Path = "/api/v1/auth/login"
 	if !l.Allow(r) {
 		t.Fatal("second quota")
 	}
-	b := limitKey{"192.0.2.1", r.URL.Path}
+	b := limitKey{netip.MustParseAddr("192.0.2.1"), r.URL.Path}
 	r.URL.Path = a.path
 	for range 29 {
 		if !l.Allow(r) {
@@ -215,7 +218,7 @@ func TestLimiterExpiryFollowsAcceptedHitsOnly(t *testing.T) {
 	}
 	s := l.shard(a.ip)
 	s.mu.Lock()
-	if s.order.Front().Value.(limitKey) != b || s.order.Back().Value.(limitKey) != a {
+	if s.order.Front().Value.(*hitWindow).key != b || s.order.Back().Value.(*hitWindow).key != a {
 		s.mu.Unlock()
 		t.Fatal("accepted request did not update expiration order")
 	}
@@ -231,7 +234,7 @@ func TestLimiterExpiryFollowsAcceptedHitsOnly(t *testing.T) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.order.Front().Value.(limitKey) != a || s.order.Back().Value.(limitKey) != b {
+	if s.order.Front().Value.(*hitWindow).key != a || s.order.Back().Value.(*hitWindow).key != b {
 		t.Fatal("denial extended expiration")
 	}
 }
