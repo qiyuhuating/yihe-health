@@ -8,7 +8,7 @@ import (
 
 func TestHealthTransactionStartFIFOAndSOS(t *testing.T) {
 	a := newHealthWriteAdmission()
-	a.transactionLimit = 1
+	a.transactionLimit.Store(1)
 	ctx := t.Context()
 	for _, device := range []string{"a", "b", "c"} {
 		if !a.acquire(ctx, device) {
@@ -92,7 +92,7 @@ func TestHealthTransactionStartFIFOAndSOS(t *testing.T) {
 
 func TestHealthTransactionStartCancellation(t *testing.T) {
 	a := newHealthWriteAdmission()
-	a.transactionLimit = 1
+	a.transactionLimit.Store(1)
 	ctx := t.Context()
 	if !a.acquire(ctx, "a") || !a.acquire(ctx, "b") || !a.reserveHealthStart(ctx, "a") {
 		t.Fatal("setup")
@@ -115,5 +115,62 @@ func TestHealthTransactionStartCancellation(t *testing.T) {
 	defer a.mu.Unlock()
 	if len(a.transactionPermits) != 0 || len(a.transactionWaiters) != 0 {
 		t.Fatal("leaked start state")
+	}
+}
+
+// Shrink cannot revoke a running transaction, and growth must wake the queue
+// without changing the ordinary upload reservation or SOS priority budget.
+func TestHealthTransactionStartResize(t *testing.T) {
+	a := newHealthWriteAdmission()
+	if a.resizeHealthStarts(2) {
+		t.Fatal("enabled disabled gate")
+	}
+	a.transactionLimit.Store(2)
+	ctx := t.Context()
+	for _, device := range []string{"a", "b", "c", "d"} {
+		if !a.acquire(ctx, device) {
+			t.Fatal("reserve", device)
+		}
+	}
+	for _, device := range []string{"a", "b"} {
+		if !a.reserveHealthStart(ctx, device) || !a.beginTransaction(device, true) {
+			t.Fatal("start", device)
+		}
+	}
+	c := &healthStartWaiter{device: "c", ctx: ctx, ready: make(chan struct{})}
+	d := &healthStartWaiter{device: "d", ctx: ctx, ready: make(chan struct{})}
+	a.mu.Lock()
+	a.transactionWaiters = append(a.transactionWaiters, c, d)
+	a.mu.Unlock()
+	if !a.resizeHealthStarts(1) {
+		t.Fatal("shrink")
+	}
+	a.mu.Lock()
+	if len(a.transactionPermits) != 2 || c.granted || d.granted {
+		t.Fatal("shrink revoked or exceeded permits")
+	}
+	a.mu.Unlock()
+	a.finishTransaction("a")
+	if c.granted {
+		t.Fatal("grant above reduced budget")
+	}
+	a.finishTransaction("b")
+	if !c.granted || d.granted {
+		t.Fatal("FIFO after shrink")
+	}
+	if !a.resizeHealthStarts(2) || !d.granted {
+		t.Fatal("growth did not wake queue")
+	}
+	if a.resizeHealthStarts(0) || a.resizeHealthStarts(healthWriteConcurrency+1) {
+		t.Fatal("invalid resize")
+	}
+	if a.limit != healthWriteConcurrency || a.urgentLimit != healthWriteUrgentConcurrency {
+		t.Fatal("unrelated admission limit changed")
+	}
+	for _, device := range []string{"a", "b", "c", "d"} {
+		a.release(device)
+	}
+	if len(a.transactionPermits) != 0 || len(a.transactionWaiters) != 0 {
+		t.Fatal("leaked permits")
 	}
 }

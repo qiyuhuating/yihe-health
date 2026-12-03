@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"yihe-care/internal/auth"
+	"yihe-care/internal/config"
 	"yihe-care/internal/csrf"
 	"yihe-care/internal/db/dbtest"
 	"yihe-care/internal/health"
@@ -48,6 +49,10 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	authMix := os.Getenv("MIXED_SOS_AUTH") == "1"
 	fixed := os.Getenv("MIXED_FIXED_ARRIVALS") == "1"
 	feedback := os.Getenv("MIXED_COMMIT_FEEDBACK") == "1"
+	startFeedback := os.Getenv("MIXED_START_FEEDBACK") == "1"
+	if startFeedback && (!fixed || !config.Enabled("YIHE_SOS_PRIORITY") || config.Enabled("HEALTH_LATE_DEVICE_LOCK")) {
+		t.Fatal("transaction-start feedback requires fixed arrivals, SOS priority, early device lock")
+	}
 	if feedback && !fixed {
 		t.Fatal("feedback comparison requires fixed arrivals")
 	}
@@ -124,7 +129,13 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		if err != nil || n < 0 || n > healthWriteConcurrency || !fixed || !physical {
 			t.Fatal("invalid MIXED_TX_LIMIT")
 		}
-		h.healthWrites.transactionLimit = n
+		h.healthWrites.transactionLimit.Store(int32(n))
+	}
+	if startFeedback {
+		if os.Getenv("MIXED_TX_LIMIT") != "" || os.Getenv("MIXED_HEALTH_LIMIT") != "" {
+			t.Fatal("start feedback uses matched initial budgets")
+		}
+		h.healthWrites.transactionLimit.Store(healthWriteConcurrency)
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
 	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
@@ -199,7 +210,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		EndNS   int64  `json:"end_ns"`
 	}
 	var commitSpans []commitSpan
-	controller := mixedCommitController{admission: &h.healthWrites, enabled: feedback}
+	controller := mixedCommitController{admission: &h.healthWrites, enabled: feedback, startGate: startFeedback}
 	phases := make(map[string][]float64)
 	if fixed || os.Getenv("MIXED_TRACE_PHASES") == "1" {
 		next := app
@@ -638,7 +649,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		if offered != workers*(requests/2*120/100) || offered != len(healthMS)+rejected+dropped || sosOffered != requests || sosOffered != len(sosMS)+sosDropped {
 			t.Fatalf("fixed arrival accounting: health=%d success=%d rejected=%d dropped=%d SOS=%d success=%d dropped=%d", offered, len(healthMS), rejected, dropped, sosOffered, len(sosMS), sosDropped)
 		}
-		t.Logf("FIXED offered=%d completed=%d rejected=%d queue_dropped=%d sos_offered=%d sos_dropped=%d feedback=%v changes=%v", offered, len(healthMS), rejected, dropped, sosOffered, sosDropped, feedback, controller.changes)
+		t.Logf("FIXED offered=%d completed=%d rejected=%d queue_dropped=%d sos_offered=%d sos_dropped=%d feedback=%v start_gate=%v changes=%v", offered, len(healthMS), rejected, dropped, sosOffered, sosDropped, feedback, startFeedback, controller.changes)
 	}
 	if (!fixed && len(sosMS) != requests) || len(sosMS) == 0 || len(healthMS) == 0 {
 		t.Fatalf("missing work: SOS=%d health=%d", len(sosMS), len(healthMS))

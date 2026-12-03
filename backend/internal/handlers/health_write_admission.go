@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"yihe-care/internal/observability"
@@ -48,7 +49,7 @@ type healthWriteAdmission struct {
 	waiters            []*healthWriteWaiter
 	changed            chan struct{}
 	groupBudget        healthGroupBudget
-	transactionLimit   int
+	transactionLimit   atomic.Int32
 	transactionPermits map[string]struct{}
 	transactionWaiters []*healthStartWaiter
 }
@@ -212,7 +213,7 @@ func (a *healthWriteAdmission) prioritizeSOS(ctx context.Context, device string,
 	a.mu.Lock()
 	a.urgent[device]++
 	a.urgentCount++
-	if a.transactionLimit > 0 {
+	if a.transactionLimit.Load() > 0 {
 		a.signalLocked()
 	}
 	for {
@@ -264,7 +265,7 @@ var errHealthWriteBusy = errors.New("health write deferred for SOS")
 func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB, device string, lateDeviceLock bool) (*sql.Tx, *sql.Conn, error) {
 	trace := observability.TransactionTraceFrom(ctx)
 	for attempt := 0; ; attempt++ {
-		gated := a.transactionLimit > 0 && !lateDeviceLock
+		gated := a.transactionLimit.Load() > 0 && !lateDeviceLock
 		if gated {
 			start := trace.Start()
 			admitted := a.reserveHealthStart(ctx, device)

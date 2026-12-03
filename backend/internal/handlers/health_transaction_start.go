@@ -7,7 +7,7 @@ import (
 
 // Experimental transaction-start budget, independent of device/owner
 // reservations. Waiting never holds a SQL connection or database row lock.
-// The limit is fixed before serving.
+// Zero disables the gate; a positive configured gate can be resized without revoking permits.
 const transactionStartWait = 75 * time.Millisecond
 
 type healthStartWaiter struct {
@@ -18,7 +18,8 @@ type healthStartWaiter struct {
 }
 
 func (a *healthWriteAdmission) dispatchHealthStartsLocked() {
-	if a.transactionLimit == 0 || len(a.transactionWaiters) == 0 {
+	limit := int(a.transactionLimit.Load())
+	if limit == 0 || len(a.transactionWaiters) == 0 {
 		return
 	}
 	pending := a.transactionWaiters[:0]
@@ -27,7 +28,7 @@ func (a *healthWriteAdmission) dispatchHealthStartsLocked() {
 			close(w.ready)
 			continue
 		}
-		if len(a.transactionPermits) < a.transactionLimit {
+		if len(a.transactionPermits) < limit {
 			a.grantHealthStartLocked(w.device)
 			w.granted = true
 			close(w.ready)
@@ -40,12 +41,12 @@ func (a *healthWriteAdmission) dispatchHealthStartsLocked() {
 }
 func (a *healthWriteAdmission) grantHealthStartLocked(device string) {
 	if a.transactionPermits == nil {
-		a.transactionPermits = make(map[string]struct{}, a.transactionLimit)
+		a.transactionPermits = make(map[string]struct{}, int(a.transactionLimit.Load()))
 	}
 	a.transactionPermits[device] = struct{}{}
 }
 func (a *healthWriteAdmission) reserveHealthStart(ctx context.Context, device string) bool {
-	if a.transactionLimit == 0 {
+	if a.transactionLimit.Load() == 0 {
 		return true
 	}
 	a.mu.Lock()
@@ -54,7 +55,7 @@ func (a *healthWriteAdmission) reserveHealthStart(ctx context.Context, device st
 		return false
 	}
 	a.dispatchHealthStartsLocked()
-	if len(a.transactionWaiters) == 0 && len(a.transactionPermits) < a.transactionLimit {
+	if len(a.transactionWaiters) == 0 && len(a.transactionPermits) < int(a.transactionLimit.Load()) {
 		a.grantHealthStartLocked(device)
 		a.mu.Unlock()
 		return true
@@ -87,4 +88,20 @@ func (a *healthWriteAdmission) reserveHealthStart(ctx context.Context, device st
 	}
 	a.dispatchHealthStartsLocked()
 	return false
+}
+
+// resizeHealthStarts only resizes an already enabled gate. In-flight
+// transactions retain their permits; growth wakes eligible queued requests.
+func (a *healthWriteAdmission) resizeHealthStarts(limit int) bool {
+	if limit < 1 || limit > healthWriteConcurrency {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.transactionLimit.Load() == 0 {
+		return false
+	}
+	a.transactionLimit.Store(int32(limit))
+	a.dispatchHealthStartsLocked()
+	return true
 }
