@@ -10,7 +10,7 @@
 
 - 在 Linux 服务器持续运行 `backend/cmd/server` 编译的 Go 程序，Windows 桌面端只作为客户端使用，不启动/终止这个服务端进程。
 - MySQL 8.4 是唯一业务数据库，包含健康采样、照护事务、审计和加密图片 BLOB；升级前须备份数据库及对应密钥。
-- `/healthz` 仅表示 HTTP 服务可连接；`GET /api/v1/service/status` 的 `databaseReady` 字段用于 DB 就绪诊断。注意 Web 和通知网关可用性要另行监控，不能把 HTTP 200 当作 SOS 可被救援的证明。
+- `/healthz` 仅表示 HTTP 服务可连接；`GET /readyz` 在数据库就绪且未开始排空时返回 200；`GET /api/v1/service/status` 的 `databaseReady`、`draining` 字段用于诊断。部署停止窗口为 35 秒。注意 Web 和通知网关可用性要另行监控，不能把 HTTP 200 当作 SOS 可被救援的证明。
 
 ## systemd 部署示例
 
