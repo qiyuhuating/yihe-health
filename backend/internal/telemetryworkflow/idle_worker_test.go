@@ -3,9 +3,12 @@ package telemetryworkflow
 import (
 	"context"
 	"database/sql"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"yihe-care/internal/db"
 
 	"yihe-care/internal/db/dbtest"
 	"yihe-care/internal/telemetryrepo"
@@ -71,6 +74,38 @@ func TestIdleWorkerPreservesDurableOrder(t *testing.T) {
 		t.Fatalf("processed out of order: %v", processed)
 	}
 	check(true, 0)
+	// Exercise the actual rollback script and forward migration against the
+	// populated, fully migrated schema. Both preserve the durable rows.
+	rollbackSQL, err := os.ReadFile("../../migrations/rollback/mysql_0052_telemetry_inbox_order.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range strings.Split(string(rollbackSQL), ";") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if _, err := p.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	indexOrder := func(want string) {
+		t.Helper()
+		var got string
+		err := p.QueryRowContext(ctx, `SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS
+ WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='telemetry_inbox' AND INDEX_NAME='idx_telemetry_inbox_pending'`).Scan(&got)
+		if err != nil || got != want {
+			t.Fatalf("index order=%q want=%q err=%v", got, want, err)
+		}
+	}
+	indexOrder("status,next_retry_at,id")
+	if err := db.MigrateMySQL(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	indexOrder("status,id,next_retry_at")
+	var retained int
+	if err := p.QueryRowContext(ctx, "SELECT COUNT(*) FROM telemetry_inbox WHERE status='done'").Scan(&retained); err != nil || retained != 2 {
+		t.Fatalf("migration changed completed rows: %d %v", retained, err)
+	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := drainReady(cancelled, p, process, true); err == nil {

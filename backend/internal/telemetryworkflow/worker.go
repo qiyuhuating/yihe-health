@@ -63,18 +63,14 @@ func Drain(ctx context.Context, store *db.Database, process Process) (int, error
 	return processed, nil
 }
 
-// Use the existing due index for the common empty/no-due case. When a
-// later row is ready, inspect the oldest pending row without taking locks.
-// Force the pending index for the head lookup to avoid scanning completed
-// history; only a positive due-range probe needs this second subquery.
+// The pending index is ordered by ID; the head-only covering read is
+// bounded even if completed history or later pending rows accumulate.
 func drainReady(ctx context.Context, store *db.Database, process Process, idle bool) (int, error) {
 	if idle {
-		now := time.Now().UTC()
 		var ready bool
-		err := store.QueryRowContext(ctx, `SELECT CASE WHEN EXISTS(
- SELECT 1 FROM telemetry_inbox WHERE status='pending' AND next_retry_at<=?)
- THEN COALESCE((SELECT next_retry_at<=? FROM telemetry_inbox FORCE INDEX(idx_telemetry_inbox_pending)
- WHERE status='pending' ORDER BY id LIMIT 1),false) ELSE false END`, now, now).Scan(&ready)
+		err := store.QueryRowContext(ctx, `SELECT COALESCE(
+ (SELECT next_retry_at<=? FROM telemetry_inbox FORCE INDEX(idx_telemetry_inbox_pending)
+ WHERE status='pending' ORDER BY id LIMIT 1),false)`, time.Now().UTC()).Scan(&ready)
 		if err != nil || !ready {
 			return 0, err
 		}
