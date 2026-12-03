@@ -49,7 +49,10 @@ type Limiter struct {
 	trusted   []netip.Prefix
 }
 
-type limitKey struct{ ip, path string }
+type limitKey struct {
+	ip   netip.Addr
+	path string
+}
 
 type limiterShard struct {
 	mu                                            sync.Mutex
@@ -62,14 +65,19 @@ type limiterShard struct {
 // A bounded FIFO preserves the exact sliding window. Every accepted timestamp
 // is removed at most once; denied attempts never extend the window.
 type hitWindow struct {
-	times      []time.Time
+	times      []time.Duration
 	head, size int
 	limit      int
 	entry      *list.Element
+	key        limitKey
 }
 
+// Store monotonic nanosecond offsets instead of full time.Time values.
+var clockOrigin = time.Now()
+
 func (w *hitWindow) allowBudget(now time.Time, available int) bool {
-	for w.size > 0 && now.Sub(w.times[w.head]) >= window {
+	tick := now.Sub(clockOrigin)
+	for w.size > 0 && tick-w.times[w.head] >= window {
 		w.head = (w.head + 1) % len(w.times)
 		w.size--
 	}
@@ -82,12 +90,12 @@ func (w *hitWindow) allowBudget(now time.Time, available int) bool {
 		}
 		// Sparse clients start with one slot. Grow geometrically up to the
 		// quota, preserving FIFO order even when the old ring has wrapped.
-		times := make([]time.Time, min(w.limit, min(len(w.times)+available, max(1, len(w.times)*2))))
+		times := make([]time.Duration, min(w.limit, min(len(w.times)+available, max(1, len(w.times)*2))))
 		n := copy(times, w.times[w.head:])
 		copy(times[n:], w.times[:w.head])
 		w.times, w.head = times, 0
 	}
-	w.times[(w.head+w.size)%len(w.times)] = now
+	w.times[(w.head+w.size)%len(w.times)] = tick
 	w.size++
 	return true
 }
@@ -165,12 +173,19 @@ func (l *Limiter) Close() {
 	<-l.done
 }
 
-func (l *Limiter) shard(ip string) *limiterShard {
+func (l *Limiter) shard(ip netip.Addr) *limiterShard {
 	// All limited paths for one client share a shard, with independent quotas.
 	// Hashing the IP avoids allocating a combined string key per request.
 	hash := uint32(2166136261)
-	for i := range ip {
-		hash = (hash ^ uint32(ip[i])) * 16777619
+	var buffer [40]byte
+	key := buffer[:0]
+	if ip.IsValid() {
+		key = ip.AppendTo(key)
+	} else {
+		key = append(key, "invalid-peer"...)
+	}
+	for _, c := range key {
+		hash = (hash ^ uint32(c)) * 16777619
 	}
 	return &l.shards[hash&(shardCount-1)]
 }
@@ -181,7 +196,7 @@ func (l *Limiter) Allow(r *http.Request) bool {
 	if !ok || r.Method != http.MethodPost {
 		return true
 	}
-	ip := l.clientIP(r)
+	ip := l.clientAddr(r)
 	key := limitKey{ip, r.URL.Path}
 	shard := l.shard(ip)
 	shard.mu.Lock()
@@ -202,6 +217,7 @@ func (l *Limiter) Allow(r *http.Request) bool {
 		hits = &hitWindow{limit: limit}
 		// Do not retain a URL substring backed by an arbitrarily large query.
 		key.path = strings.Clone(key.path)
+		hits.key = key
 		shard.hits[key] = hits
 	}
 	before := len(hits.times)
@@ -211,7 +227,7 @@ func (l *Limiter) Allow(r *http.Request) bool {
 	shard.highSlots = max(shard.highSlots, shard.slots)
 	if allowed {
 		if hits.entry == nil {
-			hits.entry = shard.order.PushBack(key)
+			hits.entry = shard.order.PushBack(hits)
 		} else {
 			shard.order.MoveToBack(hits.entry)
 		}
@@ -278,22 +294,22 @@ func (s *limiterShard) remove(key limitKey, hits *hitWindow) {
 }
 
 func (s *limiterShard) reclaim(now time.Time, limit int) {
+	tick := now.Sub(clockOrigin)
 	for range limit {
 		front := s.order.Front()
 		if front == nil {
 			return
 		}
-		key := front.Value.(limitKey)
-		hits := s.hits[key]
-		if !expired(hits, now) {
+		hits := front.Value.(*hitWindow)
+		if !expired(hits, tick) {
 			return
 		}
-		s.remove(key, hits)
+		s.remove(hits.key, hits)
 	}
 }
 
-func expired(h *hitWindow, now time.Time) bool {
-	return h.size == 0 || now.Sub(h.times[(h.head+h.size-1)%len(h.times)]) >= window
+func expired(h *hitWindow, tick time.Duration) bool {
+	return h.size == 0 || tick-h.times[(h.head+h.size-1)%len(h.times)] >= window
 }
 
 // WriteMetrics snapshots bounded counters at scrape time. Request admission only
