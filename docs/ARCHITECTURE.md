@@ -52,6 +52,12 @@ sequenceDiagram
 
 桌面应用的用户资料存放于用户数据目录，不应放进安装目录。`runtime/server.json` 只用于进程发现，既不是数据库连接配置，也不是身份凭据.
 
+## 服务停止与流量排空
+
+`GET /readyz` 仅在业务数据库就绪且未开始排空时返回 200；`/healthz` 保持进程存活语义。服务状态接口保持 HTTP 200，并通过 `databaseReady` 和 `draining` 暴露业务准入状态。
+
+系统信号、父进程退出和桌面退出请求统一由进程所有者协调。停止时永久拒绝新业务请求，先排空 HTTP（最多 10 秒），再按会话维护、数据库工作器及连接池的顺序清理（共享 20 秒预算）。排空或清理超时以非零状态退出，不保证最终 flush 成功。systemd、Compose 和桌面 sidecar 的停止预算为 35 秒。
+
 ## 初始化与访问隔离
 
 首次管理员初始化由 Vue 引导页调用受限的 `setup_admin` 原生命令，经 Tauri 核对主窗口来源后才由 Go 处理 `/api/v1/setup`。普通浏览器请求仅有 Cookie 无法代替桌面启动令牌执行初始化。实现和权限边界见 [Tauri 初始化能力](../desktop/permissions/setup.toml)、[桌面能力配置](../desktop/capabilities/desktop.json)及[前端原生桥接](../frontend/src/desktop.ts)。
