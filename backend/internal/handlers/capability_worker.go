@@ -14,26 +14,29 @@ import (
 // CapabilityTick performs no external I/O and is safe with concurrent instances.
 func (h *Handler) CapabilityTick(ctx context.Context) error {
 	var carePending, messagesPending, rulesActive int64
-	var commandsActive bool
+	var commandsDue, dailyDirty bool
 	if err := h.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM care_notification_outbox WHERE status IN ('pending','failed','sending') AND exhausted=false),
  (SELECT count(*) FROM message_outbox WHERE status IN ('pending','failed','sending')),(SELECT count(*) FROM rule_state WHERE active=true),
- EXISTS(SELECT 1 FROM device_command WHERE status IN ('pending','sent'))`).Scan(&carePending, &messagesPending, &rulesActive, &commandsActive); err != nil {
+ EXISTS(SELECT 1 FROM device_command WHERE `+commandMaintenanceDue+`),
+ EXISTS(SELECT 1 FROM metric_daily WHERE dirty=true)`).Scan(&carePending, &messagesPending, &rulesActive, &commandsDue, &dailyDirty); err != nil {
 		return err
 	}
 	observability.Default.Set(`yihe_outbox_backlog{queue="care"}`, float64(carePending))
 	observability.Default.Set(`yihe_outbox_backlog{queue="message"}`, float64(messagesPending))
 	observability.Default.Set("yihe_rules_active", float64(rulesActive))
 
-	// A negative probe only skips an empty maintenance cycle. Concurrent
-	// inserts are observed on the next two-second tick; every actual
-	// transition still uses the original binding and expiry predicates.
-	if commandsActive {
+	// Skip UPDATE when no command can transition. Due times or binding
+	// changes after the probe are observed on the next tick; UPDATE still
+	// revalidates the complete predicate against current rows.
+	if commandsDue {
 		if err := h.maintainDeviceCommands(ctx); err != nil {
 			return err
 		}
 	}
-	if err := h.refreshDirtyDaily(ctx); err != nil {
-		return err
+	if dailyDirty {
+		if err := h.refreshDirtyDaily(ctx); err != nil {
+			return err
+		}
 	}
 	observability.Default.Set("yihe_capability_heartbeat_timestamp_seconds", float64(time.Now().Unix()))
 	return nil
@@ -87,12 +90,15 @@ const commandExpired = `(expires_at<=CURRENT_TIMESTAMP(6) OR
 const commandRetryDue = `(status='sent' AND retry_at<=CURRENT_TIMESTAMP(6)
  AND expires_at>CURRENT_TIMESTAMP(6) AND attempts<max_attempts)`
 
+// Share the transition predicate between the non-locking probe and UPDATE.
+const commandMaintenanceDue = `status IN ('pending','sent') AND
+ (NOT ` + commandBindingValid + ` OR ` + commandExpired + ` OR ` + commandRetryDue + `)`
+
 const maintainDeviceCommandsSQL = `UPDATE device_command SET
  delivery_token=CASE WHEN ` + commandRetryDue + ` AND ` + commandBindingValid + ` THEN NULL ELSE delivery_token END,
  status=CASE WHEN NOT ` + commandBindingValid + ` THEN 'cancelled'
  WHEN ` + commandExpired + ` THEN 'timeout' ELSE 'pending' END
- WHERE status IN ('pending','sent') AND
- (NOT ` + commandBindingValid + ` OR ` + commandExpired + ` OR ` + commandRetryDue + `)`
+ WHERE ` + commandMaintenanceDue
 
 func (h *Handler) maintainDeviceCommands(ctx context.Context) error {
 	_, err := h.DB.ExecContext(ctx, maintainDeviceCommandsSQL)
