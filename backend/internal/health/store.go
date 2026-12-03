@@ -233,7 +233,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		return selection.cursor, selection.duplicates, nil
 	}
 	started = trace.Start()
-	revision, err := clock.reserve(ctx, tx, o.OldID, len(selection.events))
+	revision, err := clock.allocate(ctx, tx, len(selection.events))
 	trace.End("health_revision_reserve", started)
 	if err != nil {
 		return 0, 0, err
@@ -314,7 +314,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	// Daily projections are versioned by the committed owner clock.
 	// Invalidation is implicit: no daily row is locked or rewritten here.
 	started = trace.Start()
-	err = clock.reserveNext(ctx, tx, o.OldID, revision)
+	err = clock.publish(ctx, tx, o.OldID, revision)
 	trace.End("health_revision_refill", started)
 	if err != nil {
 		return 0, 0, err

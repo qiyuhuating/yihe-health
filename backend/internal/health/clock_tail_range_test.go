@@ -64,9 +64,29 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 		t.Fatal(got)
 	}
 	check(want-2, 0, ownerRevisionRange, 2*ownerRevisionRange)
+	// Count DML on the same physical connection, without altering the
+	// transaction or the allocator's lock order.
+	p.SetMaxOpenConns(1)
+	p.SetMaxIdleConns(1)
+	updates := func() int64 {
+		t.Helper()
+		var name string
+		var n int64
+		if err := p.QueryRowContext(ctx, "SHOW SESSION STATUS LIKE 'Com_update'").Scan(&name, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := updates()
 	if got := write(ctx, 1, []Sample{a, b}, true); got != want {
 		t.Fatal(got)
 	}
+	if n := updates() - before; n != 2 {
+		t.Fatalf("tail refill UPDATEs=%d want 2 (global reservation and owner publication)", n)
+	}
+	t.Log("TAIL_REFILL_UPDATES=2")
+	p.SetMaxOpenConns(8)
+	p.SetMaxIdleConns(8)
 	check(want, 2*ownerRevisionRange, 3*ownerRevisionRange, 3*ownerRevisionRange)
 	// A different transaction holds the global allocator; the prefetched owner
 	// can nevertheless commit its next real event in the disjoint range.

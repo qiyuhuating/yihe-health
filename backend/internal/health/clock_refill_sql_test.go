@@ -45,9 +45,12 @@ func TestOwnerRangeRefillUsesSingleGlobalUpdate(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := clock.reserve(ctx, tx, 1, 2)
+				got, err := clock.allocate(ctx, tx, 2)
 				if err != nil || got != start {
 					t.Fatal("range start", got, start, err)
+				}
+				if err := clock.publish(ctx, tx, 1, got+2); err != nil {
+					t.Fatal(err)
 				}
 				if commit {
 					err = tx.Commit()
