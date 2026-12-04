@@ -99,7 +99,11 @@ func writeHealthGroupResult(w http.ResponseWriter, req *healthBatchRequest, resu
 		writeHealthCommitUnknown(w)
 		return
 	}
-	response.OK(w, map[string]any{"writeRevision": result.cursor, "accepted": len(req.Samples), "duplicates": 0})
+	writeHealthUploadResult(w, req, result.cursor, 0)
+}
+
+func writeHealthUploadResult(w http.ResponseWriter, req *healthBatchRequest, cursor int64, duplicates int) {
+	response.OK(w, map[string]any{"writeRevision": cursor, "accepted": len(req.Samples), "duplicates": duplicates})
 }
 
 // The owner clock is locked before preflight, so rejected versions cannot

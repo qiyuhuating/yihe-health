@@ -332,6 +332,18 @@ func (batch *PreparedBatch) StatisticsProjectionRange() (int64, int64) {
 	return batch.projectionBefore, batch.projectionThrough
 }
 
+// StatisticsProjectionSources visits the prepared batch's source identities.
+// Include duplicate-only series so their committed owner revision can advance.
+// The iterator exposes no mutable samples or caller-owned metadata.
+func (batch *PreparedBatch) StatisticsProjectionSources(yield func(source, device string) bool) {
+	for i := range batch.input {
+		s := &batch.input[i].sample
+		if !yield(s.Source, s.SourceDevice) {
+			return
+		}
+	}
+}
+
 // StatisticsProjectionChanges returns a read-only view of the accepted
 // revisions, in event order. The normalized batch owns the measurement;
 // metadata is not needed by the statistics projection. Use the canonical

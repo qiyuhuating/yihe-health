@@ -52,6 +52,20 @@ func TestStatisticsProjectionChangesCanonicalFields(t *testing.T) {
 		batch.input[i].revision = int64(i + 1)
 	}
 	batch.projectionThrough = 3
+	// The projection source iterator owns the prepared identity, not the
+	// mutable input slice; it also honors early termination.
+	samples[0].Source = "modified"
+	n := 0
+	for source, device := range batch.StatisticsProjectionSources {
+		if source != "watch" || device != "A" {
+			t.Fatal("projection source changed")
+		}
+		n++
+		break
+	}
+	if n != 1 {
+		t.Fatal("missing projection source")
+	}
 	*samples[0].Value = 99
 	samples[0].Metadata["sensor"] = "changed"
 	got, err := batch.StatisticsProjectionChanges(owner)
