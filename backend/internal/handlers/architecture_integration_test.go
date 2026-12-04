@@ -313,6 +313,12 @@ func TestArchitectureCareQueuePaginationAndDuty(t *testing.T) {
 	if data["total"] != float64(5) || len(data["items"].([]any)) != 5 {
 		t.Fatalf("completed cases are not independently accessible: %+v", data)
 	}
+	// Verify the actual production read path, rather than a standalone
+	// test-only audit writer. Both successful pages must have committed audits.
+	var audits int
+	if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM care_access_audit WHERE admin_id=2 AND action='incident_list'").Scan(&audits); err != nil || audits != 2 {
+		t.Fatalf("incident list audit count=%d err=%v", audits, err)
+	}
 }
 
 func TestArchitectureVerificationClearsOnlyLinkedAlarm(t *testing.T) {

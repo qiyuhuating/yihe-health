@@ -75,22 +75,27 @@ func TestResidentCareProfileProtectedMySQL(t *testing.T) {
 
 func residentProfileFixture(t *testing.T) (*Handler, session.Principal, map[string]any) {
 	t.Helper()
-	pool := testDatabase(t)
-	h := testHandler(t, pool)
-	var err error
-	h.Box, err = securestore.NewKeyring("A", map[string]string{"A": residentTestKey("R")}, residentTestKey("C"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedCareAdminDuty(t, pool, 11, "supervisor")
-	mustExec(t, pool, "INSERT INTO customer(customer_id,customer_name) VALUES(1,'synthetic guardian')")
-	admin := session.Principal{Role: auth.RoleAdmin, ID: 11}
+	h, admin := protectedSupervisorFixture(t, "R")
+	mustExec(t, h.DB, "INSERT INTO customer(customer_id,customer_name) VALUES(1,'synthetic guardian')")
 	body := elderPayload()
 	body["illness"], body["foodLike"], body["foodHate"], body["drag"] = "synthetic condition", "rice", "peanut", "synthetic medication"
 	if out := api(t, withHealthPrincipal(h, admin, h.createResident), body); out["returnCode"] != "1111" {
 		t.Fatal("cannot seed profile through the actual writer")
 	}
 	return h, admin, body
+}
+
+func protectedSupervisorFixture(t *testing.T, key string) (*Handler, session.Principal) {
+	t.Helper()
+	pool := testDatabase(t)
+	h := testHandler(t, pool)
+	var err error
+	h.Box, err = securestore.NewKeyring("A", map[string]string{"A": residentTestKey(key)}, residentTestKey("C"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedCareAdminDuty(t, pool, 11, "supervisor")
+	return h, session.Principal{Role: auth.RoleAdmin, ID: 11}
 }
 
 func residentTestKey(value string) string {

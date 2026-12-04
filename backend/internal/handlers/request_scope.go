@@ -10,7 +10,6 @@ import (
 
 	"yihe-care/internal/auth"
 	"yihe-care/internal/carepolicy"
-	"yihe-care/internal/careworkflow"
 	"yihe-care/internal/response"
 	"yihe-care/internal/session"
 )
@@ -61,28 +60,17 @@ func (h *Handler) beginScopedLocationRead(w http.ResponseWriter, r *http.Request
 // beginScopedResidentRead holds the actor's duty or family binding through
 // the protected query. Role changes and family unbinding cannot overtake it.
 func (h *Handler) beginScopedResidentRead(w http.ResponseWriter, r *http.Request, oldID int64, action carepolicy.Action) (*sql.Tx, bool) {
-	return beginScopedResidentReadOn(w, r, h.DB.DB, oldID, action, sql.LevelReadCommitted, nil)
-}
-
-func beginScopedResidentReadOn(w http.ResponseWriter, r *http.Request, pool *sql.DB, oldID int64, action carepolicy.Action, isolation sql.IsolationLevel, revision *int64) (*sql.Tx, bool) {
 	p, ok := principalOr401(w, r)
 	if !ok {
 		return nil, false
 	}
-	return beginScopedResidentReadFor(w, r, p, pool, oldID, action, isolation, revision)
+	return beginScopedResidentReadFor(w, r, p, h.DB.DB, oldID, action, sql.LevelReadCommitted, nil)
 }
 
 func beginScopedResidentReadFor(w http.ResponseWriter, r *http.Request, p *session.Principal, pool *sql.DB, oldID int64, action carepolicy.Action, isolation sql.IsolationLevel, revision *int64) (*sql.Tx, bool) {
 	if p.Role == auth.RoleAdmin {
-		tx, _, err := careworkflow.BeginAuthorizedWithIsolation(r.Context(), pool, p.ID, action, isolation)
-		if errors.Is(err, careworkflow.ErrCapabilityDenied) {
-			response.JSON(w, http.StatusForbidden, map[string]any{"code": "ACCESS_DENIED", "message": "岗位无此操作权限"})
-			return nil, false
-		}
-		if internalError(w, err) {
-			return nil, false
-		}
-		return tx, true
+		tx, _, ok := beginCareAuthorized(w, r, pool, p.ID, action, isolation)
+		return tx, ok
 	}
 	if p.Role != auth.RoleFamily {
 		response.JSON(w, http.StatusForbidden, map[string]any{"code": "ACCESS_DENIED"})

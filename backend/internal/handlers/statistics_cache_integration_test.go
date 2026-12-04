@@ -272,7 +272,7 @@ func TestFamilyStatisticsRevisionSharesSnapshotWithoutOwnerLock(t *testing.T) {
 	r = session.WithContext(r, &session.Session{Principal: session.Principal{Role: auth.RoleFamily, ID: 1}})
 	w := httptest.NewRecorder()
 	var revision int64
-	read, ok := beginScopedResidentReadOn(w, r, pool.DB, 1, carepolicy.ReadHealthData, sql.LevelRepeatableRead, &revision)
+	read, ok := beginScopedResidentReadFor(w, r, auth.Principal(r), pool.DB, 1, carepolicy.ReadHealthData, sql.LevelRepeatableRead, &revision)
 	if !ok {
 		t.Fatal("clock subquery waited on writer or denied valid family", w.Code, w.Body.String())
 	}
