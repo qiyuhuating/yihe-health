@@ -33,4 +33,4 @@ if ($CommandLine) {
   $version = [regex]::Match($text, '(?m)^# Version:\s*(\S+)\s*$').Groups[1].Value
   if ($version -cne $expected.commandLineVersion) { throw "Expected Command Line Tools $($expected.commandLineVersion); found '$version'" }
 }
-[ordered]@{ commandLine = [bool]$CommandLine; commandLineVersion = $(if ($CommandLine) { $version } else { $null }); hvigorVersion = $expected.hvigorVersion; sdkVersion = $sdk.version; apiVersion = [string]$sdk.apiVersion; modelVersion = $sdk.platformVersion }
+[ordered]@{ commandLine = [bool]$CommandLine; commandLineVersion = ($CommandLine ? $version : $null); hvigorVersion = $expected.hvigorVersion; sdkVersion = $sdk.version; apiVersion = [string]$sdk.apiVersion; modelVersion = $sdk.platformVersion }

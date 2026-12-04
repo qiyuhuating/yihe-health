@@ -73,10 +73,11 @@ impl ReportPayload {
         check_metric("step", self.step, 0, 200_000)?;
         check_metric("sleep", self.sleep, 0, 24)?;
         check_metric("battery", self.battery, 0, 100)?;
-        if let Some(s) = &self.sleep_state {
-            if s != "0" && s != "1" {
-                return Err("sleepState 应为 0 或 1".into());
-            }
+        if let Some(s) = &self.sleep_state
+            && s != "0"
+            && s != "1"
+        {
+            return Err("sleepState 应为 0 或 1".into());
         }
         if let (Some(lng), Some(lat)) = (&self.lng, &self.lat) {
             if lng.chars().count() > 20 || lat.chars().count() > 20 {
@@ -97,20 +98,21 @@ impl ReportPayload {
                 return Err(format!("positionSource 非法: {src}"));
             }
         }
-        if let Some(v) = &self.app_version {
-            if v.chars().count() > 20 {
-                return Err("appVersion 超过 20 字符".into());
-            }
+        if let Some(v) = &self.app_version
+            && v.chars().count() > 20
+        {
+            return Err("appVersion 超过 20 字符".into());
         }
-        if let Some(v) = &self.source {
-            if v.chars().count() > 20 {
-                return Err("source 超过 20 字符".into());
-            }
+        if let Some(v) = &self.source
+            && v.chars().count() > 20
+        {
+            return Err("source 超过 20 字符".into());
         }
-        if let Some(a) = &self.alarm {
-            if a != "1" && !a.eq_ignore_ascii_case("fall") {
-                return Err("alarm 只能是 \"1\" 或 \"fall\"".into());
-            }
+        if let Some(a) = &self.alarm
+            && a != "1"
+            && !a.eq_ignore_ascii_case("fall")
+        {
+            return Err("alarm 只能是 \"1\" 或 \"fall\"".into());
         }
         if self.position_accuracy.is_some() && self.lng.is_none() {
             return Err("定位元数据必须与完整经纬度一起提供".into());

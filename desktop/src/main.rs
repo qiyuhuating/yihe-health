@@ -26,33 +26,34 @@ struct Backend {
 
 impl Backend {
     fn stop(&self) {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut child) = guard.take() {
-                // Ask the authenticated local endpoint to exit before forcing termination.
-                if let Ok(addr) = self
-                    .origin
-                    .trim_start_matches("http://")
-                    .parse::<SocketAddr>()
-                {
-                    if let Ok(mut socket) =
-                        TcpStream::connect_timeout(&addr, Duration::from_secs(1))
-                    {
-                        let _ = socket.set_write_timeout(Some(Duration::from_secs(1)));
-                        let _ = write!(socket, "POST /api/v1/desktop/exit HTTP/1.1\r\nHost: {addr}\r\nX-Yihe-Desktop: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", self.token);
-                    }
-                }
-                // The server allows 10s HTTP draining + 20s database cleanup.
-                // Leave scheduler margin instead of killing it during the final flush.
-                let until = Instant::now() + Duration::from_secs(35);
-                while Instant::now() < until {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(50));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(mut child) = guard.take()
+        {
+            // Ask the authenticated local endpoint to exit before forcing termination.
+            if let Ok(addr) = self
+                .origin
+                .trim_start_matches("http://")
+                .parse::<SocketAddr>()
+                && let Ok(mut socket) = TcpStream::connect_timeout(&addr, Duration::from_secs(1))
+            {
+                let _ = socket.set_write_timeout(Some(Duration::from_secs(1)));
+                let _ = write!(
+                    socket,
+                    "POST /api/v1/desktop/exit HTTP/1.1\r\nHost: {addr}\r\nX-Yihe-Desktop: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    self.token
+                );
             }
+            // The server allows 10s HTTP draining + 20s database cleanup.
+            // Leave scheduler margin instead of killing it during the final flush.
+            let until = Instant::now() + Duration::from_secs(35);
+            while Instant::now() < until {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }
@@ -127,7 +128,10 @@ fn permitted_external_link(raw: &str) -> Result<reqwest::Url, String> {
         "taboola.com",
         "outbrain.com",
     ];
-    if BLOCKED.iter().any(|domain| host == *domain || host.ends_with(&format!(".{domain}"))) {
+    if BLOCKED
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+    {
         return Err("已拦截广告跳转域名".into());
     }
     Ok(url)
@@ -150,7 +154,6 @@ fn open_external_link(
         .map_err(|_| "无法启动系统浏览器".to_string())?;
     Ok(())
 }
-
 
 #[cfg(test)]
 mod external_link_tests {
@@ -317,7 +320,11 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![setup_admin, open_external_link, display_refresh::monitor_refresh_rate])
+        .invoke_handler(tauri::generate_handler![
+            setup_admin,
+            open_external_link,
+            display_refresh::monitor_refresh_rate
+        ])
         .setup(|app| {
             let backend = start_backend(app)?;
             let origin = backend.origin.clone();
@@ -343,10 +350,9 @@ fn main() {
         if matches!(
             event,
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-        ) {
-            if let Some(backend) = app.try_state::<Backend>() {
-                backend.stop();
-            }
+        ) && let Some(backend) = app.try_state::<Backend>()
+        {
+            backend.stop();
         }
     });
 }

@@ -62,7 +62,7 @@ class Watchdog:
             healthy = False
         row = self.db.execute("SELECT failed_since,failures FROM component WHERE name=?", (name,)).fetchone()
         since, failures = row if row else (None, 0)
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
         if not healthy:
             since = since or now
             failures += 1

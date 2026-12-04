@@ -57,8 +57,8 @@ def analyze(rows):
     for key,events in parents.items():
         locks={k:[] for k in ("LOCK_log","LOCK_sync","LOCK_commit")}
         for a,b,name,op in events:
-            if name.startswith(PREFIX) and name[len(PREFIX):] in locks:
-                locks[name[len(PREFIX):]].append((a,b))
+            if name.startswith(PREFIX) and name.removeprefix(PREFIX) in locks:
+                locks[name.removeprefix(PREFIX)].append((a,b))
         for label,first,second in (("flush","LOCK_log","LOCK_sync"),("sync","LOCK_sync","LOCK_commit")):
             if not locks[first]:
                 continue

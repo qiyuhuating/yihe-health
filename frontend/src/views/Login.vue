@@ -60,7 +60,7 @@ import { validateMfaCredentials, validatePasswordByteLimit, validatePhone } from
 const router = useRouter()
 let registeredPhone = ''
 try {
-  registeredPhone = localStorage.getItem('login_phone') || ''
+  registeredPhone = localStorage.getItem('login_phone') ?? ''
   localStorage.removeItem('login_phone')
 } catch { /* Login remains available when browser storage is blocked. */ }
 const heroImage = '/static/img/care-lakeside-artisan.webp'

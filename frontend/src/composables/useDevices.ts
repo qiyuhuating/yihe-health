@@ -187,9 +187,9 @@ export function useDevices() {
         loading: false, hasAlert: data.hasAlert === undefined ? 1 : data.hasAlert,
         message: data.message || '', oldPersonName: data.oldPersonName || '',
         reason: data.reason || '', detail: data.detail || '',
-        value: data.value == null ? '' : data.value, threshold: data.threshold || '',
+        value: data.value ?? '', threshold: data.threshold || '',
         occurTime: data.occurTime || '', advice: data.advice || '',
-        recordId: data.recordId === undefined ? null : data.recordId
+        recordId: data.recordId ?? null
       })
     } catch (error) {
       if (revision === alertRequest && !disposed && state.alertDialog.visible) {
@@ -211,7 +211,7 @@ export function useDevices() {
     try {
       const { data } = await post('resolveAlert', {
         deviceId: state.alertDialog.deviceId, kind: state.alertDialog.kind,
-        recordId: state.alertDialog.recordId == null ? '' : state.alertDialog.recordId
+        recordId: state.alertDialog.recordId ?? ''
       })
       accepted(data)
       ElMessage({ type: 'success', message: '已处理，红点已消除' })

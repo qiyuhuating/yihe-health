@@ -115,7 +115,7 @@ function handlePreview(file: UploadFile) {
   previewVisible.value = true
 }
 function handleAvatarSuccess(res: { returnCode?: string; filename?: string } | null, file: UploadFile, files: UploadFiles) {
-  if (!res || res.returnCode !== '1111' || !res.filename) {
+  if (res?.returnCode !== '1111' || !res.filename) {
     file.status = 'fail'
     ElMessage.error(apiErrorMessage({ cause: res }, '图片未能上传，请删除后重试'))
   } else file.name = res.filename

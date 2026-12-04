@@ -102,12 +102,12 @@ export function useRecordCharts() {
         if (!element || !active()) return
         // Capping backing-store scale at 2 avoids 3x/4x canvas memory and
         // raster work on high-density devices without changing layout size.
-        const chart: EChartsType = echarts.getInstanceByDom(element) ||
+        const chart: EChartsType = echarts.getInstanceByDom(element) ??
           echarts.init(element, undefined, { renderer: 'canvas', devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2) })
         if (!charts.includes(chart)) {
           charts.push(chart)
           if (typeof ResizeObserver !== 'undefined') {
-            if (!observer) observer = new ResizeObserver(resizeCharts)
+            observer ??= new ResizeObserver(resizeCharts)
             observer.observe(element)
           }
         }
