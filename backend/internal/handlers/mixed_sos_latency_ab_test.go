@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"yihe-care/internal/auth"
-	"yihe-care/internal/config"
 	"yihe-care/internal/csrf"
 	"yihe-care/internal/db/dbtest"
 	"yihe-care/internal/health"
@@ -49,9 +48,8 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	authMix := os.Getenv("MIXED_SOS_AUTH") == "1"
 	fixed := os.Getenv("MIXED_FIXED_ARRIVALS") == "1"
 	feedback := os.Getenv("MIXED_COMMIT_FEEDBACK") == "1"
-	startFeedback := os.Getenv("MIXED_START_FEEDBACK") == "1"
-	if startFeedback && (!fixed || !config.Enabled("YIHE_SOS_PRIORITY") || config.Enabled("HEALTH_LATE_DEVICE_LOCK")) {
-		t.Fatal("transaction-start feedback requires fixed arrivals, SOS priority, early device lock")
+	if os.Getenv("MIXED_START_FEEDBACK") != "" || os.Getenv("MIXED_TX_LIMIT") != "" {
+		t.Fatal("transaction-start experiment retired; use historical commit 67bf079")
 	}
 	if feedback && !fixed {
 		t.Fatal("feedback comparison requires fixed arrivals")
@@ -60,9 +58,14 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
 	physical := mixedPhysicalEnabled(t, fixed)
-	existingUpdate := os.Getenv("MIXED_EXISTING_UPDATE") == "1"
-	if existingUpdate && (!fixed || !physical) {
-		t.Fatal("existing update experiment requires fixed physical accounting")
+	if os.Getenv("MIXED_EXISTING_UPDATE") == "1" || os.Getenv("MIXED_PAGE_LOCALITY") == "primary" {
+		t.Fatal("write layout experiment retired; use historical commit 67bf079")
+	}
+	if v := os.Getenv("MIXED_EXISTING_UPDATE"); v != "" && v != "0" {
+		t.Fatal("invalid retired MIXED_EXISTING_UPDATE setting")
+	}
+	if v := os.Getenv("MIXED_PAGE_LOCALITY"); v != "" && v != "input" {
+		t.Fatal("invalid retired MIXED_PAGE_LOCALITY setting")
 	}
 	burst := os.Getenv("MIXED_GROUP_BURSTS") == "1"
 	if burst && (!fixed || (!physical && os.Getenv("MIXED_PS_FILE_MODE") != "1")) {
@@ -81,10 +84,6 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatal("compact comparison requires fixed arrivals and text/binary/packed/slab arm")
 		}
 		mustExec(t, pool, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL")
-	}
-	locality := os.Getenv("MIXED_PAGE_LOCALITY")
-	if locality != "" && (locality != "input" && locality != "primary" || !physical || compactMode != "slab") {
-		t.Fatal("page locality requires slab physical accounting")
 	}
 	seriesMode := os.Getenv("MIXED_SERIES_INDEX")
 	if seriesMode != "" {
@@ -123,19 +122,6 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		h.healthWrites.limit = n
 		h.healthWrites.urgentLimit = min(n, healthWriteUrgentConcurrency)
-	}
-	if raw := os.Getenv("MIXED_TX_LIMIT"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > healthWriteConcurrency || !fixed || !physical {
-			t.Fatal("invalid MIXED_TX_LIMIT")
-		}
-		h.healthWrites.transactionLimit.Store(int32(n))
-	}
-	if startFeedback {
-		if os.Getenv("MIXED_TX_LIMIT") != "" || os.Getenv("MIXED_HEALTH_LIMIT") != "" {
-			t.Fatal("start feedback uses matched initial budgets")
-		}
-		h.healthWrites.transactionLimit.Store(healthWriteConcurrency)
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
 	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
@@ -187,16 +173,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			if seriesMode == "hybrid" {
 				ctx = health.WithExperimentalHybridSeriesIndex(ctx)
 			}
-			if locality == "primary" {
-				ctx = health.WithExperimentalPageLocality(ctx)
-			}
 			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
-	if existingUpdate {
-		next := app
-		app = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(health.WithExperimentalExistingUpdate(r.Context())))
 		})
 	}
 	var phaseMu sync.Mutex
@@ -210,7 +187,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		EndNS   int64  `json:"end_ns"`
 	}
 	var commitSpans []commitSpan
-	controller := mixedCommitController{admission: &h.healthWrites, enabled: feedback, startGate: startFeedback}
+	controller := mixedCommitController{admission: &h.healthWrites, enabled: feedback}
 	phases := make(map[string][]float64)
 	if fixed || os.Getenv("MIXED_TRACE_PHASES") == "1" {
 		next := app
@@ -649,7 +626,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		if offered != workers*(requests/2*120/100) || offered != len(healthMS)+rejected+dropped || sosOffered != requests || sosOffered != len(sosMS)+sosDropped {
 			t.Fatalf("fixed arrival accounting: health=%d success=%d rejected=%d dropped=%d SOS=%d success=%d dropped=%d", offered, len(healthMS), rejected, dropped, sosOffered, len(sosMS), sosDropped)
 		}
-		t.Logf("FIXED offered=%d completed=%d rejected=%d queue_dropped=%d sos_offered=%d sos_dropped=%d feedback=%v start_gate=%v changes=%v", offered, len(healthMS), rejected, dropped, sosOffered, sosDropped, feedback, startFeedback, controller.changes)
+		t.Logf("FIXED offered=%d completed=%d rejected=%d queue_dropped=%d sos_offered=%d sos_dropped=%d feedback=%v changes=%v", offered, len(healthMS), rejected, dropped, sosOffered, sosDropped, feedback, controller.changes)
 	}
 	if (!fixed && len(sosMS) != requests) || len(sosMS) == 0 || len(healthMS) == 0 {
 		t.Fatalf("missing work: SOS=%d health=%d", len(sosMS), len(healthMS))
@@ -707,9 +684,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		t.Logf("MIXED_COMPACT_HISTORY arm=%s bytes=%d rows=%d binary=%d", compactMode, size, count, binaryCount)
 	}
-	if existingUpdate && len(phases["health.health_current_update"]) == 0 {
-		t.Fatal("existing update experiment did not execute")
-	}
+
 	if len(phases) > 0 {
 		stageStats := make(map[string]any, len(phases))
 		for k, v := range phases {

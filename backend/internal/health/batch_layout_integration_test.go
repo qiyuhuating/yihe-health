@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"yihe-care/internal/db/dbtest"
+	"yihe-care/internal/securestore"
 )
 
 func TestIndexedBatchPersistsAllVersionsAndTombstones(t *testing.T) {
@@ -180,5 +182,143 @@ func TestConditionalPreviousPayloadPreservesMixedVersionsAndConflicts(t *testing
 	}
 	if err := pool.QueryRowContext(ctx, "SELECT version FROM health_sample WHERE sample_id=UNHEX(?)", identityDigest(owner, a)).Scan(&version); err != nil || version != 5 {
 		t.Fatal("failed batch persisted current row", version, err)
+	}
+}
+
+func TestBatchUnicodeCorrectionsMySQL(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		name := "plaintext"
+		if encrypted {
+			name = "protected"
+		}
+		t.Run(name, func(t *testing.T) {
+			p, box, samples := protectedWriteFixture(t)
+			if !encrypted {
+				box = (*securestore.Box)(nil)
+			}
+			ctx := t.Context()
+			a, b, c := samples[0], samples[1], samples[2]
+			a.SourceDevice = "\u8bbe\u5907-A'\u03b2"
+			b.SourceDevice = a.SourceDevice
+			c.SourceDevice = a.SourceDevice
+			a2, b2 := a, b
+			a2.Version = 2
+			a2.Value = Number(91)
+			a2.Start = a.Start.Add(10 * time.Second)
+			a2.End = a2.Start
+			b2.Version = 2
+			b2.Deleted = true
+			b2.Value = nil
+			a3 := a2
+			a3.Version = 3
+			a3.Value = Number(92)
+			save := func(input []Sample, want int) {
+				t.Helper()
+				d, err := saveProtectedFixture(ctx, p, box, input)
+				if err != nil || d != want {
+					t.Fatal("save", d, err)
+				}
+			}
+			save([]Sample{a, b}, 0)
+			save([]Sample{a2, b2, a3}, 0)
+
+			save([]Sample{a2, b2, a3}, 3)
+			conflict := a3
+			conflict.Value = Number(99)
+			if _, err := saveProtectedFixture(ctx, p, box, []Sample{conflict, c}); !errors.Is(err, ErrConflict) {
+				t.Fatal("conflict", err)
+			}
+			b3 := b
+			b3.Version = 3
+			b3.Value = Number(73)
+			save([]Sample{b3, c}, 0)
+
+			got, err := ListChanges(ctx, p, 1, 0, 20, box)
+			if err != nil || len(got.Items) != 7 {
+				t.Fatal("history", len(got.Items), err)
+			}
+			want := []Sample{a, b, a2, b2, a3, b3, c}
+			for i, raw := range got.Items {
+				var r Record
+				if err = json.Unmarshal(raw, &r); err != nil {
+					t.Fatal(err)
+				}
+				if r.Revision != int64(i+1) || r.Sample.RecordID != want[i].RecordID || r.Sample.Version != want[i].Version || r.Sample.SourceDevice != want[i].SourceDevice || r.Sample.Deleted != want[i].Deleted || !r.Sample.Start.Equal(want[i].Start) {
+					t.Fatal("history event", i, r)
+				}
+			}
+			latest, err := Latest(ctx, p, 1, box)
+			if err != nil || len(latest) != 1 || latest[0].Sample.RecordID != a.RecordID || latest[0].Sample.Version != 3 {
+				t.Fatal("latest", latest, err)
+			}
+			var count int
+			if err = p.QueryRowContext(ctx, "SELECT COUNT(*) FROM health_sample").Scan(&count); err != nil || count != 3 {
+				t.Fatal("current", count, err)
+			}
+			if encrypted {
+				if err = VerifySampleReferenceIntegrity(ctx, p); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestPackedBatchPreservesHistoryMySQL(t *testing.T) {
+	p, box, samples := protectedWriteFixture(t)
+	ctx := t.Context()
+	if _, err := p.ExecContext(ctx, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL"); err != nil {
+		t.Fatal(err)
+	}
+	ctx = WithExperimentalPackedSlab(ctx)
+	if _, err := Latest(ctx, p, 1, box); err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := samples[0], samples[1], samples[2]
+	a2 := a
+	a2.Version = 2
+	a2.Value = Number(91)
+	c2 := c
+	c2.Version = 2
+	c2.Deleted = true
+	c2.Value = nil
+	input := []Sample{a, b, c, a2, c2, a}
+	if d, err := saveProtectedFixture(ctx, p, box, input); err != nil || d != 1 {
+		t.Fatal("initial batch", d, err)
+	}
+	page, err := ListChanges(ctx, p, 1, 0, 20, box)
+	if err != nil || len(page.Items) != 5 {
+		t.Fatal("history", len(page.Items), err)
+	}
+	for i, raw := range page.Items {
+		var r Record
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatal(err)
+		}
+		want := input[i]
+		if r.Revision != int64(i+1) || r.Sample.RecordID != want.RecordID || r.Sample.Version != want.Version || r.Sample.Deleted != want.Deleted {
+			t.Fatal("history order", i, r)
+		}
+	}
+	if d, err := saveProtectedFixture(ctx, p, box, input); err != nil || d != len(input) {
+		t.Fatal("replay", d, err)
+	}
+	latest, err := Latest(ctx, p, 1, box)
+	if err != nil || len(latest) != 1 || latest[0].Sample.RecordID != b.RecordID {
+		t.Fatal("tombstone fallback", latest, err)
+	}
+	conflict := a2
+	conflict.Value = Number(99)
+	if _, err := saveProtectedFixture(ctx, p, box, []Sample{samples[3], conflict}); !errors.Is(err, ErrConflict) {
+		t.Fatal("conflict", err)
+	}
+	after, err := ListChanges(ctx, p, 1, 0, 20, box)
+	if err != nil || len(after.Items) != len(page.Items) {
+		t.Fatal("rollback", err)
+	}
+	for i := range page.Items {
+		if !bytes.Equal(page.Items[i], after.Items[i]) {
+			t.Fatal("rollback history changed")
+		}
 	}
 }

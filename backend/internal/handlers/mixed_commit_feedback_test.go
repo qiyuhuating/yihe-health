@@ -45,7 +45,6 @@ func mixedFixedArrivals(ctx context.Context, start time.Time, period time.Durati
 type mixedCommitController struct {
 	admission        *healthWriteAdmission
 	enabled          bool
-	startGate        bool
 	mu               sync.Mutex
 	commit, business []time.Duration
 	changes          []mixedFeedbackChange
@@ -122,9 +121,6 @@ func (c *mixedCommitController) run(ctx context.Context, db *sql.DB) {
 		a := c.admission
 		a.mu.Lock()
 		limit := a.limit
-		if c.startGate {
-			limit = int(a.transactionLimit.Load())
-		}
 		// Commit-dominated windows with substantial log file waits are
 		// congestion candidates. A slow SQL phase alone is not a reason
 		// to shrink the transaction budget.
@@ -140,15 +136,12 @@ func (c *mixedCommitController) run(ctx context.Context, db *sql.DB) {
 		} else {
 			quiet = 0
 		}
-		if !c.startGate && limit != a.limit {
+		if limit != a.limit {
 			a.limit = limit
 			a.urgentLimit = min(limit, healthWriteUrgentConcurrency)
 			a.signalLocked()
 		}
 		a.mu.Unlock()
-		if c.startGate {
-			a.resizeHealthStarts(limit)
-		}
 		c.changes = append(c.changes, mixedFeedbackChange{limit, float64(commit) / 1e6, float64(sql) / 1e6, float64(wait) / 1e6})
 	}
 }

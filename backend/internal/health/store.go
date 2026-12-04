@@ -208,12 +208,11 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		return 0, 0, err
 	}
 	started = trace.Start()
-	previous, storedCount, err := loadStoredSamples(ctx, tx, ids, input, seen, batch.minimumVersion, o.OldID, box)
+	previous, err := loadStoredSamples(ctx, tx, ids, input, seen, batch.minimumVersion, o.OldID, box)
 	trace.End("health_sample_lookup", started)
 	if err != nil {
 		return 0, 0, err
 	}
-	existingOnly := existingUpdateEnabled(ctx) && storedCount == len(ids)-1
 	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
 	trace.End("health_selection", started)
@@ -259,7 +258,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	var previousSeries seriesArgs
 	var sourceArg, deviceArg, metricArg, semanticsArg any
 	first := true
-	for _, index := range pageLocalityOrder(ctx, input, selection.final) {
+	for _, index := range selection.final {
 		item := &input[index]
 		s := &item.sample
 		series := seriesArgs{s.Source, s.SourceDevice, s.Metric, s.Semantics}
@@ -267,28 +266,15 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 			sourceArg, deviceArg, metricArg, semanticsArg = s.Source, s.SourceDevice, s.Metric, s.Semantics
 			previousSeries, first = series, false
 		}
-		if existingOnly {
-			var payload any
-			if box == nil && item.payload != nil {
-				payload = string(item.payload)
-			}
-			args = append(args, item.id, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
-		} else {
-			payload := nullJSON
-			if box == nil {
-				payload = json.RawMessage(item.payload)
-			}
-			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		payload := nullJSON
+		if box == nil {
+			payload = json.RawMessage(item.payload)
 		}
+		args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
 	}
 	started = trace.Start()
-	if existingOnly {
-		err = executeExistingUpdate(ctx, tx, args, len(selection.final))
-		trace.End("health_current_update", started)
-	} else {
-		_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
-		trace.End("health_current_upsert", started)
-	}
+	_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+	trace.End("health_current_upsert", started)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -471,7 +457,7 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 	return args, history, nil
 }
 
-func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []preparedSample, slots map[[32]byte]uint8, minimumVersion, owner int64, box *securestore.Box) ([]storedSample, int, error) {
+func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []preparedSample, slots map[[32]byte]uint8, minimumVersion, owner int64, box *securestore.Box) ([]storedSample, error) {
 	// Older stored versions cannot require equality/conflict comparison against
 	// any input in this batch. Keep their metadata but avoid serializing and
 	// transferring the JSON under the owner lock. Equal/newer versions retain
@@ -479,10 +465,9 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []prepa
 	ids[0] = minimumVersion
 	rows, err := tx.QueryContext(ctx, batchSQL(batchLookup, len(ids)-1), ids...)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	previous := make([]storedSample, len(input))
-	count := 0
 	var key sql.RawBytes
 	var version, revision int64
 	var raw sql.RawBytes
@@ -523,14 +508,13 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []prepa
 			break
 		}
 		previous[slot-1] = item
-		count++
 	}
 	if err == nil {
 		err = rows.Err()
 	}
 	rows.Close()
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return previous, count, nil
+	return previous, nil
 }

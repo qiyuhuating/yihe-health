@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"yihe-care/internal/observability"
@@ -42,22 +41,19 @@ type healthWriteSlot struct {
 }
 
 type healthWriteAdmission struct {
-	mu                 sync.Mutex
-	active             map[string]healthWriteSlot
-	owners             map[int64]struct{}
-	urgent             map[string]int
-	activeSOS          map[string]struct{}
-	activeSOSOwners    map[int64]struct{}
-	urgentCount        int
-	limit              int
-	urgentLimit        int
-	waiting            chan struct{}
-	waiters            []*healthWriteWaiter
-	changed            chan struct{}
-	groupBudget        healthGroupBudget
-	transactionLimit   atomic.Int32
-	transactionPermits map[string]struct{}
-	transactionWaiters []*healthStartWaiter
+	mu              sync.Mutex
+	active          map[string]healthWriteSlot
+	owners          map[int64]struct{}
+	urgent          map[string]int
+	activeSOS       map[string]struct{}
+	activeSOSOwners map[int64]struct{}
+	urgentCount     int
+	limit           int
+	urgentLimit     int
+	waiting         chan struct{}
+	waiters         []*healthWriteWaiter
+	changed         chan struct{}
+	groupBudget     healthGroupBudget
 }
 
 func newHealthWriteAdmission() healthWriteAdmission {
@@ -216,9 +212,6 @@ func (a *healthWriteAdmission) prioritizeSOS(ctx context.Context, device string,
 	a.mu.Lock()
 	a.urgent[device]++
 	a.urgentCount++
-	if a.transactionLimit.Load() > 0 {
-		a.signalLocked()
-	}
 	for {
 		_, sosActive := a.activeSOS[device]
 		_, ownerActive := a.activeSOSOwners[owner]
@@ -270,29 +263,14 @@ var errHealthWriteBusy = errors.New("health write deferred for SOS")
 func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB, device string, lateDeviceLock bool) (*sql.Tx, *sql.Conn, error) {
 	trace := observability.TransactionTraceFrom(ctx)
 	for attempt := 0; ; attempt++ {
-		gated := a.transactionLimit.Load() > 0 && !lateDeviceLock
-		if gated {
-			start := trace.Start()
-			admitted := a.reserveHealthStart(ctx, device)
-			trace.End("health_transaction_start", start)
-			if !admitted {
-				return nil, nil, errHealthWriteBusy
-			}
-		}
 		start := trace.Start()
 		conn, err := pool.Conn(ctx)
 		trace.End("connection", start)
 		if err != nil {
-			if gated {
-				a.finishTransaction(device)
-			}
 			return nil, nil, err
 		}
 		if !a.beginTransaction(device, !lateDeviceLock) {
 			conn.Close()
-			if gated {
-				a.finishTransaction(device)
-			}
 			return nil, nil, errHealthWriteBusy
 		}
 		start = trace.Start()
@@ -314,7 +292,6 @@ func (a *healthWriteAdmission) finishTransaction(device string) {
 	slot := a.active[device]
 	slot.boundary = false
 	a.active[device] = slot
-	delete(a.transactionPermits, device)
 	a.signalLocked()
 	a.mu.Unlock()
 }
@@ -345,14 +322,12 @@ func (a *healthWriteAdmission) release(device string) {
 func (a *healthWriteAdmission) releaseLocked(device string) {
 	slot := a.active[device]
 	delete(a.active, device)
-	delete(a.transactionPermits, device)
 	if slot.hasOwner {
 		delete(a.owners, slot.owner)
 	}
 }
 
 func (a *healthWriteAdmission) signalLocked() {
-	a.dispatchHealthStartsLocked()
 	a.dispatchLocked()
 	if a.changed != nil {
 		close(a.changed)
