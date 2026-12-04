@@ -54,6 +54,10 @@
     "node": "26.x"
   },
   "overrides": {
-    "picomatch": "$picomatch"
+    "picomatch": "$picomatch",
+    "js-beautify@2.0.3": {
+      "glob": "14.0.6",
+      "editorconfig": "4.0.3"
+    }
   }
 }
