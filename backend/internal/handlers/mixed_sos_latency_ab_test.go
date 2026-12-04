@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -461,7 +461,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 						}
 					}
 					for i := range samples {
-						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: source, SourceDevice: sourceDevice, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
+						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: source, SourceDevice: sourceDevice, Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: int64(v)}
 					}
 					_, status, err := send("/batch", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "samples": samples})
 					ms := float64(time.Since(scheduled)) / float64(time.Millisecond)
@@ -483,7 +483,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 					period, count = 3*healthPeriod, healthOffers/3
 					run = func(v int, scheduled time.Time) {
 						var pair sync.WaitGroup
-						for i := 0; i < 3; i++ {
+						for i := range 3 {
 							version := (v-1)*3 + i + 1
 							pair.Go(func() { runUpload(version, scheduled) })
 							if i < 2 {
@@ -540,7 +540,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 					}
 					samples := make([]health.Sample, batchSize)
 					for i := range samples {
-						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: "synthetic", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
+						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: "synthetic", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: int64(v)}
 					}
 					ms, status, err := send("/batch", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "samples": samples})
 					if err != nil {
@@ -566,7 +566,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			emergency.Add(1)
 			go func(w int) {
 				defer emergency.Done()
-				for i := 0; i < requests/2; i++ {
+				for i := range requests / 2 {
 					ms, status, err := send("/sos", map[string]any{"deviceNo": fmt.Sprintf("WATCH%03d", w), "secret": testSecret, "bindingVersion": 1, "requestId": fmt.Sprintf("mixed-sos-%d-%d", w, i)})
 					if err != nil || status != 200 {
 						fail(fmt.Errorf("SOS status=%d: %v", status, err))
@@ -639,7 +639,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatalf("durable changes=%d ack=%d err=%v", changes, len(healthMS)*batchSize, err)
 	}
 	stats := func(v []float64) map[string]float64 {
-		sort.Float64s(v)
+		slices.Sort(v)
 		p := func(n int) float64 { return v[(len(v)*n+99)/100-1] }
 		return map[string]float64{"p50_ms": p(50), "p95_ms": p(95), "p99_ms": p(99), "max_ms": v[len(v)-1]}
 	}

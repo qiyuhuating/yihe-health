@@ -20,14 +20,14 @@ func referenceSafe(s string) bool {
 
 func TestSafeEquivalent(t *testing.T) {
 	for _, n := range []int{0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 128} {
-		for offset := 0; offset < 16; offset++ {
+		for offset := range 16 {
 			b := []byte(strings.Repeat("a", n+offset))
 			s := string(b)[offset:]
 			if want := referenceSafe(s); Safe(s) != want || safeScalar(s) != want {
 				t.Fatalf("safe length %d offset %d", n, offset)
 			}
 			for i := offset; i < len(b); i++ {
-				for v := 0; v < 256; v++ {
+				for v := range 256 {
 					b[i] = byte(v)
 					s = string(b)[offset:]
 					if want := referenceSafe(s); Safe(s) != want || safeScalar(s) != want {
@@ -39,7 +39,7 @@ func TestSafeEquivalent(t *testing.T) {
 		}
 	}
 	rng := rand.New(rand.NewSource(71))
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		b := make([]byte, rng.Intn(2048))
 		rng.Read(b)
 		s := string(b)

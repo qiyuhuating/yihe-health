@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -147,9 +148,7 @@ func TestGuardianContactRotationMySQL(t *testing.T) {
 	retired, _ := securestore.NewKeyring("B", map[string]string{"B": residentTestKey("H")}, residentTestKey("C"))
 	h.Box = current
 	second := map[string]any{}
-	for key, value := range body {
-		second[key] = value
-	}
+	maps.Copy(second, body)
 	second["customerName"] = "synthetic second"
 	if out := api(t, withHealthPrincipal(h, admin, h.createGuardian), second); out["returnCode"] != "1111" {
 		t.Fatal("new active key could not coexist with the old reader")

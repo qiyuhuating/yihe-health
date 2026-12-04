@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestBatchHardwareAB(t *testing.T) {
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
 	samples := make([]Sample, 200)
 	for i := range samples {
-		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "synthetic", SourceDevice: "synthetic", Metric: "heart_rate", Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1}
+		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "synthetic", SourceDevice: "synthetic", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	}
 	save := func(version int64) [3]time.Duration {
 		for i := range samples {
@@ -79,7 +80,7 @@ func TestBatchHardwareAB(t *testing.T) {
 	if sampleCount != 200 || eventCount != (warmup+batches)*200 {
 		t.Fatalf("persisted counts: samples=%d events=%d", sampleCount, eventCount)
 	}
-	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	slices.Sort(durations)
 	percentile := func(percent int) float64 {
 		return float64(durations[(len(durations)*percent+99)/100-1]) / float64(time.Millisecond)
 	}
@@ -98,7 +99,7 @@ func TestBatchHardwareAB(t *testing.T) {
 		for i, p := range phases {
 			values[i] = p[phase]
 		}
-		sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+		slices.Sort(values)
 		phaseResults[name] = map[string]float64{"p50_ms": float64(values[len(values)/2]) / float64(time.Millisecond), "p99_ms": float64(values[(len(values)*99+99)/100-1]) / float64(time.Millisecond)}
 	}
 	sort.Slice(phases, func(i, j int) bool {

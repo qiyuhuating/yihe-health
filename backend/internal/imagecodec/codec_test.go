@@ -152,7 +152,7 @@ func TestSniffSurvivesMutatedBMPHeaders(t *testing.T) {
 	const iterations = 30000
 	accepted := 0
 	rng := rand.New(rand.NewSource(20261109))
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		data := append([]byte(nil), seeds[i%len(seeds)]...)
 		for edits := rng.Intn(4) + 1; edits > 0; edits-- {
 			position := rng.Intn(len(data))

@@ -122,7 +122,7 @@ func BenchmarkLatestPositionsQuery(b *testing.B) {
 			batch = batch[:0]
 		}
 		for id := 1; id <= residents; id++ {
-			for sample := 0; sample < history; sample++ {
+			for sample := range history {
 				if table == "alarm_precess" && sample%4 != 0 {
 					continue
 				}

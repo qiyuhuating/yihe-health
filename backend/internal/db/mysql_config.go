@@ -41,7 +41,7 @@ func mysqlConnectionConfig(dsn string) (*mysql.Config, error) {
 	params := dsn[strings.LastIndexByte(dsn, '/')+1:]
 	explicit := false
 	if _, query, found := strings.Cut(params, "?"); found {
-		for _, option := range strings.Split(query, "&") {
+		for option := range strings.SplitSeq(query, "&") {
 			key, _, _ := strings.Cut(option, "=")
 			if key == "interpolateParams" {
 				explicit = true

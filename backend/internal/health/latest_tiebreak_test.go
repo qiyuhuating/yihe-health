@@ -17,10 +17,10 @@ func TestLatestBackfillMatchesIncrementalTieBreak(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	first := Sample{RecordID: "first", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(65), Start: now, End: now, Version: 1}
+	first := Sample{RecordID: "first", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(65)), Start: now, End: now, Version: 1}
 	second := first
 	second.RecordID = "second"
-	second.Value = Number(75)
+	second.Value = new(float64(75))
 	save := func(samples ...Sample) {
 		t.Helper()
 		tx, err := database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -64,7 +64,7 @@ func TestLatestBackfillCapsDistinctSeriesRatherThanTiedSamples(t *testing.T) {
 	start := time.Now().UTC().Truncate(time.Microsecond)
 	sample := Sample{
 		RecordID: "tie-seed", Source: "watch", SourceDevice: "A",
-		Metric: "heart_rate", Unit: "count/min", Value: Number(65),
+		Metric: "heart_rate", Unit: "count/min", Value: new(float64(65)),
 		Start: start, End: start, Version: 1,
 	}
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})

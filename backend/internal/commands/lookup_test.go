@@ -13,7 +13,7 @@ const gprs = "S1 BY102 K1 BY102_LOC BY102_NO_HR C16 S3 S5 S7 BY007 BY007C SHIJIE
 func TestChannelLookupAllWireTypes(t *testing.T) {
 	seen := map[string]bool{"S6T": true}
 	for _, group := range []struct{ values, channel string }{{fourG, "4g"}, {gprs, "gprs"}} {
-		for _, typ := range strings.Fields(group.values) {
+		for typ := range strings.FieldsSeq(group.values) {
 			if seen[typ] {
 				t.Fatalf("duplicate wire type %s", typ)
 			}

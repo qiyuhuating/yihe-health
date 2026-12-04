@@ -8,7 +8,7 @@ import (
 
 func regularFence(n int) []Point {
 	p := make([]Point, n+1)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := float64(i) * 2 * math.Pi / float64(n)
 		p[i] = Point{120 + 0.01*math.Cos(a), 30 + 0.01*math.Sin(a)}
 	}
@@ -23,7 +23,7 @@ func TestWithinBoundaryExactThreshold(t *testing.T) {
 		if err := Validate(p); err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < 1000; i++ {
+		for i := range 1000 {
 			q := Point{120 + .04*(rng.Float64()-.5), 30 + .04*(rng.Float64()-.5)}
 			if i < n {
 				q = p[i]

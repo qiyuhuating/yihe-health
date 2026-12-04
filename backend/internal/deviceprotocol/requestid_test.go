@@ -25,7 +25,7 @@ func TestValidRequestID(t *testing.T) {
 
 func TestRequestIDByteContract(t *testing.T) {
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-"
-	for n := 0; n < 256; n++ {
+	for n := range 256 {
 		c := byte(n)
 		want := strings.IndexByte(alphabet, c) >= 0
 		for _, id := range []string{string([]byte{c}), "a-" + string([]byte{c}) + ":1", strings.Repeat("a", 63) + string([]byte{c})} {

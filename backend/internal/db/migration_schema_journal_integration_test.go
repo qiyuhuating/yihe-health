@@ -284,7 +284,7 @@ func TestMySQLJournalFreshRepeatAndLegacyUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	ordinal := 0
-	for _, statement := range strings.Split(string(data), ";") {
+	for statement := range strings.SplitSeq(string(data), ";") {
 		if migrationStatementKind(statement) == "" {
 			continue
 		}
@@ -307,7 +307,7 @@ func TestMySQLJournalFreshRepeatAndLegacyUpgrade(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, statement := range strings.Split(string(data), ";") {
+		for statement := range strings.SplitSeq(string(data), ";") {
 			if migrationStatementKind(statement) != "" {
 				journalExec(t, legacyConn, statement)
 			}

@@ -12,7 +12,7 @@ func TestSleepUnionAndConflictingStages(t *testing.T) {
 	from := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
 	to := from.Add(24 * time.Hour)
 	makeStage := func(a, b time.Duration, stage string) Sample {
-		return Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: Number(0), Start: from.Add(a), End: from.Add(b), Stage: stage}
+		return Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: new(float64(0)), Start: from.Add(a), End: from.Add(b), Stage: stage}
 	}
 	samples := []Sample{makeStage(time.Hour, 3*time.Hour, "asleep"), makeStage(time.Hour, 2*time.Hour, "deep"), makeStage(2*time.Hour, 3*time.Hour, "core"), makeStage(0, 4*time.Hour, "in_bed"), makeStage(90*time.Minute, 2*time.Hour, "awake")}
 	out, err := Aggregate(samples, from, to)
@@ -53,7 +53,7 @@ func TestAggregateDailyCalendarEquivalent(t *testing.T) {
 						high = v
 					}
 				}
-				want := Statistics{Count: len(daily), Unit: "count", Total: Number(total), Min: Number(low), Max: Number(high)}
+				want := Statistics{Count: len(daily), Unit: "count", Total: new(total), Min: new(low), Max: new(high)}
 				got, err := Aggregate(samples, from, from.AddDate(0, 0, 11))
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("zone=%s year=%d month=%d got=%+v err=%v want=%+v", zone, year, month, got, err, want)
@@ -121,10 +121,10 @@ func BenchmarkAggregate(b *testing.B) {
 func TestStepsDoNotMixCumulativeOrOverlappingIntervals(t *testing.T) {
 	from := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
 	to := from.Add(24 * time.Hour)
-	s := Sample{Metric: "steps", Source: "watch", SourceDevice: "A", Semantics: "daily_total", Unit: "count", Value: Number(100), Start: from.Add(time.Hour)}
+	s := Sample{Metric: "steps", Source: "watch", SourceDevice: "A", Semantics: "daily_total", Unit: "count", Value: new(float64(100)), Start: from.Add(time.Hour)}
 	next := s
 	next.Start = from.Add(2 * time.Hour)
-	next.Value = Number(120)
+	next.Value = new(float64(120))
 	out, err := Aggregate([]Sample{s, next}, from, to)
 	if err != nil || out.Total == nil || *out.Total != 120 || out.Count != 1 {
 		t.Fatalf("snapshots were summed: %+v %v", out, err)

@@ -18,7 +18,7 @@ func TestHealthDeviceHintRevalidatesCurrentBinding(t *testing.T) {
 	pool.SetMaxIdleConns(1)
 	h := testHandler(t, pool)
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "hint", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "hint", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	req := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}}
 	write := func() {
 		t.Helper()

@@ -38,7 +38,7 @@ func TestIndependentDrainWorkersCanProgressWhileProviderBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		err = EnqueueChannels(ctx, tx, nil, "announcement", fmt.Sprintf("parallel-%d", i), 1, "13800000001", []string{"sms"})
 		if err != nil {
 			t.Fatal(err)
@@ -73,7 +73,7 @@ func TestIndependentDrainWorkersCanProgressWhileProviderBlocks(t *testing.T) {
 			t.Error("drain worker shutdown exceeded 5 seconds")
 		}
 	}()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		select {
 		case <-arrivals:
 		case <-time.After(5 * time.Second):

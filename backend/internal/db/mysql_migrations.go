@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,7 +26,7 @@ func MySQLMigrationNames() ([]string, error) {
 	if len(names) == 0 {
 		return nil, errors.New("no embedded MySQL migrations")
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names, nil
 }
 
@@ -136,7 +136,7 @@ func MigrateMySQL(ctx context.Context, database *Database) (result error) {
 		// MySQL DDL commits implicitly. Resume only after checking committed step
 		// fingerprints; never classify an unknown duplicate object as success.
 		statements := make([]string, 0)
-		for _, statement := range strings.Split(string(data), ";") {
+		for statement := range strings.SplitSeq(string(data), ";") {
 			if migrationStatementKind(statement) != "" {
 				statements = append(statements, statement)
 			}

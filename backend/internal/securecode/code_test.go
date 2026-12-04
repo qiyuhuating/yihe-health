@@ -48,7 +48,7 @@ func TestGenerateRejectsNegativeLength(t *testing.T) {
 
 func TestGenerateDoesNotRepeat(t *testing.T) {
 	seen := map[string]bool{}
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		code, err := Generate(8)
 		if err != nil {
 			t.Fatal(err)
@@ -65,7 +65,7 @@ func TestGenerateDoesNotRepeat(t *testing.T) {
 // skewed mapping.
 func TestGenerateSymbolsAreRoughlyUniform(t *testing.T) {
 	counts := map[byte]int{}
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		code, err := Generate(32)
 		if err != nil {
 			t.Fatal(err)

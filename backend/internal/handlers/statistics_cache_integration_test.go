@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -25,7 +26,7 @@ func TestHealthStatisticsHotCacheConsistency(t *testing.T) {
 	writer := testHandler(t, pool) // A second server has no access to h's cache.
 	seedDevice(t, pool)
 	at := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "hot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "hot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	batch := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}}
 	query := map[string]any{"oldId": 1, "source": "watch", "sourceDevice": "WATCH001", "metric": "heart_rate", "semantics": "instant", "from": at.Add(-time.Hour), "to": at.Add(time.Hour)}
 	admin := withHealthPrincipal(h, session.Principal{Role: auth.RoleAdmin, ID: 11}, h.healthStatistics)
@@ -41,12 +42,12 @@ func TestHealthStatisticsHotCacheConsistency(t *testing.T) {
 	check(0, 0) // A cached empty range must invalidate on the first write.
 	api(t, writer.healthBatch, batch)
 	check(1, 72)
-	s.Version, s.Value = 2, health.Number(91)
+	s.Version, s.Value = 2, new(float64(91))
 	batch["samples"] = []health.Sample{s}
 	api(t, writer.healthBatch, batch)
 	check(1, 91)
 	// A rolled-back correction must not invalidate the committed result.
-	s.Version, s.Value = 3, health.Number(120)
+	s.Version, s.Value = 3, new(float64(120))
 	tx, err := pool.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestHealthStatisticsHotCacheAuthorizationAndIdentity(t *testing.T) {
 	mustExec(t, pool, "UPDATE oldperson SET family_id=1 WHERE old_id=1")
 	mustExec(t, pool, "INSERT INTO oldperson(old_id,name,family_id) VALUES(2,'other',2)")
 	at := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "hot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "hot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}})
 	query := map[string]any{"oldId": 1, "source": "watch", "sourceDevice": "WATCH001", "metric": "heart_rate", "semantics": "instant", "from": at.Add(-time.Hour), "to": at.Add(time.Hour)}
 	family := withHealthPrincipal(h, session.Principal{Role: auth.RoleFamily, ID: 1}, h.healthStatistics)
@@ -109,9 +110,7 @@ func TestHealthStatisticsHotCacheAuthorizationAndIdentity(t *testing.T) {
 		{"oldId", int64(2)}, {"source", "other"}, {"sourceDevice", "other"}, {"metric", "body_mass"}, {"semantics", "interval"}, {"from", at.Add(time.Minute)}, {"to", at.Add(-time.Minute)},
 	} {
 		copyQuery := map[string]any{}
-		for k, v := range query {
-			copyQuery[k] = v
-		}
+		maps.Copy(copyQuery, query)
 		copyQuery[change.field] = change.value
 		if out := api(t, admin, copyQuery)["statistics"].(map[string]any); out["count"] != float64(0) {
 			t.Fatalf("cache identity omitted %s: %v", change.field, out)
@@ -157,7 +156,7 @@ func TestHealthStatisticsHotCacheReportingOffset(t *testing.T) {
 	// This observation falls on Oct 22 in UTC+8, and Oct 21 in UTC. Requests
 	// for the same calendar date must not share a result across these offsets.
 	at := time.Date(2026, 10, 21, 20, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "daily", Source: "watch", SourceDevice: "WATCH001", Metric: "steps", Semantics: "daily_total", Unit: "count", Value: health.Number(500), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "daily", Source: "watch", SourceDevice: "WATCH001", Metric: "steps", Semantics: "daily_total", Unit: "count", Value: new(float64(500)), Start: at, End: at, Version: 1}
 	tx, err := pool.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +188,7 @@ func TestHealthStatisticsHotCacheUnencodableTime(t *testing.T) {
 	t.Cleanup(h.Sessions.Close)
 	seedDevice(t, pool)
 	at := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "offset", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "offset", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}})
 	admin := withHealthPrincipal(h, session.Principal{Role: auth.RoleAdmin, ID: 11}, h.healthStatistics)
 	// The time parser accepts this offset on supported Go versions, whereas
@@ -211,7 +210,7 @@ func TestHealthStatisticsHotCacheOverflowResultConsistency(t *testing.T) {
 	t.Cleanup(h.Sessions.Close)
 	seedDevice(t, pool)
 	at := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "overflow-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(1e308), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "overflow-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(1e308), Start: at, End: at, Version: 1}
 	other := s
 	other.RecordID = "overflow-2"
 	api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s, other}})
@@ -237,7 +236,7 @@ func TestFamilyStatisticsRevisionSharesSnapshotWithoutOwnerLock(t *testing.T) {
 	mustExec(t, pool, "UPDATE oldperson SET family_id=1 WHERE old_id=1")
 	ctx := context.Background()
 	at := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
-	sample := health.Sample{RecordID: "snapshot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	sample := health.Sample{RecordID: "snapshot", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	device := int64(1)
 	owner := health.Owner{OldID: 1, DeviceID: &device, Epoch: 1}
 	save := func(tx *sql.Tx) {
@@ -264,7 +263,7 @@ func TestFamilyStatisticsRevisionSharesSnapshotWithoutOwnerLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Rollback()
-	sample.Version, sample.Value = 2, health.Number(95)
+	sample.Version, sample.Value = 2, new(float64(95))
 	save(writer)
 	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

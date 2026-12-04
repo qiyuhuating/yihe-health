@@ -28,15 +28,15 @@ func TestHealthLatestPreservesSourcesPrecisionAndVersions(t *testing.T) {
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	h := testHandler(t, pool)
 	at := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
-	a := health.Sample{RecordID: "newer", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Start: at.Add(900 * time.Nanosecond), End: at.Add(900 * time.Nanosecond), Version: 1, Value: health.Number(72)}
+	a := health.Sample{RecordID: "newer", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Start: at.Add(900 * time.Nanosecond), End: at.Add(900 * time.Nanosecond), Version: 1, Value: new(float64(72))}
 	b, c, upper, other, missing, interval, daily, sleep := a, a, a, a, a, a, a, a
-	b.RecordID, b.Start, b.End, b.Value = "older", at.Add(100*time.Nanosecond), at.Add(100*time.Nanosecond), health.Number(60)
-	c.RecordID, c.Value = "same-instant", health.Number(75)
-	upper.Source, upper.Value = "WATCH", health.Number(91)
-	other.SourceDevice, other.Value = "A ", health.Number(92)
+	b.RecordID, b.Start, b.End, b.Value = "older", at.Add(100*time.Nanosecond), at.Add(100*time.Nanosecond), new(float64(60))
+	c.RecordID, c.Value = "same-instant", new(float64(75))
+	upper.Source, upper.Value = "WATCH", new(float64(91))
+	other.SourceDevice, other.Value = "A ", new(float64(92))
 	missing.RecordID, missing.Start, missing.End, missing.Deleted = "deleted", at.Add(time.Hour), at.Add(time.Hour), true
-	interval.RecordID, interval.Metric, interval.Unit, interval.Semantics, interval.End, interval.Value = "steps-interval", "steps", "count", "interval", at.Add(time.Minute), health.Number(0)
-	daily.RecordID, daily.Metric, daily.Unit, daily.Semantics, daily.Value = "steps-daily", "steps", "count", "daily_total", health.Number(10)
+	interval.RecordID, interval.Metric, interval.Unit, interval.Semantics, interval.End, interval.Value = "steps-interval", "steps", "count", "interval", at.Add(time.Minute), new(float64(0))
+	daily.RecordID, daily.Metric, daily.Unit, daily.Semantics, daily.Value = "steps-daily", "steps", "count", "daily_total", new(float64(10))
 	sleep.RecordID, sleep.Metric, sleep.Unit, sleep.Semantics, sleep.Stage, sleep.End = "sleep", "sleep_stage", "min", "interval", "deep", sleep.Start.Add(time.Hour)
 	deviceID := int64(1)
 	save := func(samples ...health.Sample) {
@@ -101,7 +101,7 @@ func TestHealthLatestPreservesSourcesPrecisionAndVersions(t *testing.T) {
 	c.Version, c.Deleted = 2, true
 	save(c)
 	check(72)
-	a.Version, a.Value = 2, health.Number(74)
+	a.Version, a.Value = 2, new(float64(74))
 	save(a)
 	check(74)
 }

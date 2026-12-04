@@ -14,7 +14,7 @@ func TestRekeyHealthHistoryReference(t *testing.T) {
 	ctx := t.Context()
 	old, current, retired, _ := boxes(t)
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	sample := health.Sample{RecordID: "ref", Source: "watch", SourceDevice: "a", Metric: "heart_rate", Unit: "count/min", Value: health.Number(70), Start: at, End: at, Version: 1}
+	sample := health.Sample{RecordID: "ref", Source: "watch", SourceDevice: "a", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	batch, err := health.PrepareBatch([]health.Sample{sample})
 	if err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ func storedDecoderSample(i int) health.Sample {
 	value := math.Float64frombits((uint64(i+1) * 0x9e3779b97f4a7c15) & 0x7fefffffffffffff)
 	s := health.Sample{
 		RecordID: fmt.Sprintf("sample-%d", i), Source: "watch", SourceDevice: "WATCH-123456",
-		Metric: "heart_rate", Unit: "count/min", Value: health.Number(value),
+		Metric: "heart_rate", Unit: "count/min", Value: new(value),
 		Start: at, End: at, Semantics: "instant", Version: 1,
 	}
 	if i%3 == 0 {
@@ -29,7 +29,7 @@ func storedDecoderSample(i int) health.Sample {
 	}
 	if i%5 == 0 {
 		s.Metric, s.Unit, s.Semantics, s.Stage = "sleep_stage", "min", "interval", "deep"
-		s.End, s.Value = at.Add(time.Hour), health.Number(60)
+		s.End, s.Value = at.Add(time.Hour), new(float64(60))
 	}
 	if i%7 == 0 {
 		s.Deleted, s.Value = true, nil
@@ -49,7 +49,7 @@ func storedDecoderJSON(t *testing.T, s health.Sample) []byte {
 func storedDecoderCorpus(t *testing.T) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
-	for i := 0; i < 256; i++ {
+	for i := range 256 {
 		out[fmt.Sprintf("stored_%03d", i)] = storedDecoderJSON(t, storedDecoderSample(i))
 	}
 	edges := map[string]string{
@@ -121,7 +121,7 @@ func storedDecoderCorpus(t *testing.T) map[string][]byte {
 	max.RecordID, max.Source, max.SourceDevice = strings.Repeat("r", 256), strings.Repeat("s", 256), strings.Repeat("d", 4096)
 	max.SourceVersion, max.GroupID = strings.Repeat("v", 128), strings.Repeat("g", 256)
 	max.Metadata = make(map[string]string, 64)
-	for i := 0; i < 64; i++ {
+	for i := range 64 {
 		max.Metadata[fmt.Sprintf("%03d%s", i, strings.Repeat("k", 253))] = strings.Repeat("值", 1365) + "x"
 	}
 	out["maximum_fields"] = storedDecoderJSON(t, max)

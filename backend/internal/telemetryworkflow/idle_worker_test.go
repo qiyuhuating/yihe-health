@@ -80,7 +80,7 @@ func TestIdleWorkerPreservesDurableOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range strings.Split(string(rollbackSQL), ";") {
+	for stmt := range strings.SplitSeq(string(rollbackSQL), ";") {
 		if strings.TrimSpace(stmt) == "" {
 			continue
 		}

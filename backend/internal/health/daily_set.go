@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,13 +110,7 @@ func readDailyBatchRows(ctx context.Context, tx *sql.Tx, ids []string, lock bool
 			return nil, err
 		}
 		// SQL character comparisons may be less strict than Go byte equality.
-		found := false
-		for _, id := range ids {
-			if id == item.id {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(ids, item.id)
 		if !found {
 			return nil, fmt.Errorf("daily cache key mismatch")
 		}

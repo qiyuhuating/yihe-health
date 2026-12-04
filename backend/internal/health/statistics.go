@@ -129,7 +129,7 @@ func Aggregate(samples []Sample, from, to time.Time) (Statistics, error) {
 					}
 				}
 				dailyObserved = make(map[instant]float64, min(live, 100000))
-				for j := 0; j < i; j++ {
+				for j := range i {
 					prior := &samples[j]
 					if !prior.Deleted && prior.Value != nil {
 						dailyObserved[keyAt(prior.Start)] = *prior.Value
@@ -252,7 +252,7 @@ func (a *stepAccumulator) add(s *Sample, from, to time.Time) error {
 func (a *stepAccumulator) result(out Statistics) Statistics {
 	out.Count = a.count
 	if a.count > 0 {
-		out.Total, out.Min, out.Max = Number(a.total), Number(a.low), Number(a.high)
+		out.Total, out.Min, out.Max = new(a.total), new(a.low), new(a.high)
 	}
 	return out
 }
@@ -287,12 +287,12 @@ func aggregateTotals(filtered []*Sample, first *Sample, out Statistics) (Statist
 			high = v
 		}
 	}
-	out.Min = Number(low)
-	out.Max = Number(high)
+	out.Min = new(low)
+	out.Max = new(high)
 	if first.Semantics == "instant" {
-		out.Mean = Number(total / float64(out.Count))
+		out.Mean = new(total / float64(out.Count))
 	} else {
-		out.Total = Number(total)
+		out.Total = new(total)
 	}
 	return out, nil
 }
@@ -328,9 +328,9 @@ func aggregateScalars(samples []Sample, first *Sample) (Statistics, error) {
 		}
 		count++
 	}
-	out := Statistics{Count: count, Unit: first.Unit, Min: Number(low), Max: Number(high)}
+	out := Statistics{Count: count, Unit: first.Unit, Min: new(low), Max: new(high)}
 	if first.Semantics == "instant" {
-		out.Mean = Number(total / float64(count))
+		out.Mean = new(total / float64(count))
 		if math.IsInf(total, 1) && !math.IsInf(high, 0) && low >= 0 {
 			// Finite nonnegative samples always have a finite mean. Scale only
 			// the overflowing case, preserving the ordinary arithmetic path.
@@ -340,10 +340,10 @@ func aggregateScalars(samples []Sample, first *Sample) (Statistics, error) {
 					scaled += *samples[i].Value / high
 				}
 			}
-			out.Mean = Number((scaled / float64(count)) * high)
+			out.Mean = new((scaled / float64(count)) * high)
 		}
 	} else {
-		out.Total = Number(total)
+		out.Total = new(total)
 	}
 	return out, nil
 }

@@ -87,7 +87,7 @@ func (l *Limiter) clientAddr(r *http.Request) netip.Addr {
 		value := strings.TrimSpace(part)
 		if len(forwarded) != 0 {
 			value = ""
-			for _, param := range strings.Split(part, ";") {
+			for param := range strings.SplitSeq(part, ";") {
 				name, v, found := strings.Cut(strings.TrimSpace(param), "=")
 				if found && strings.EqualFold(name, "for") {
 					if value != "" {

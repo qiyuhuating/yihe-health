@@ -184,7 +184,7 @@ func TestArchitectureConcurrentBindAndUnbind(t *testing.T) {
 	h := testHandler(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	unbind := withHealthPrincipal(h, session.Principal{Role: auth.RoleAdmin, ID: 11}, h.deviceUnbind)
-	for n := 0; n < 20; n++ {
+	for n := range 20 {
 		mustExec(t, pool, "UPDATE device SET old_id=1 WHERE device_id=1")
 		mustExec(t, pool, "UPDATE oldperson SET device_id=1 WHERE old_id=1")
 		code := fmt.Sprintf("RACE%d", n)

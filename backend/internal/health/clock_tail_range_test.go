@@ -16,7 +16,7 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 	p := dbtest.Fixture(t)
 	ctx := t.Context()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	sample := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	sample := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	write := func(ctx context.Context, owner int64, samples []Sample, commit bool) int64 {
 		t.Helper()
 		tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -125,7 +125,7 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range strings.Split(string(rollback), ";") {
+	for statement := range strings.SplitSeq(string(rollback), ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}

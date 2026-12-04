@@ -15,7 +15,7 @@ import (
 
 func BenchmarkStatisticsResponseDTO(b *testing.B) {
 	req := healthStatisticsRequest{Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant"}
-	result := health.Statistics{Count: 128, Unit: "count/min", Min: health.Number(60), Max: health.Number(90), Mean: health.Number(72)}
+	result := health.Statistics{Count: 128, Unit: "count/min", Min: new(float64(60)), Max: new(float64(90)), Mean: new(float64(72))}
 	cached, err := json.Marshal(result)
 	if err != nil {
 		b.Fatal(err)
@@ -56,7 +56,7 @@ func BenchmarkDailyResponseDTO(b *testing.B) {
 
 func TestStatisticsResponseDTOParity(t *testing.T) {
 	req := healthStatisticsRequest{Source: "watch<&", SourceDevice: "设备", Metric: "heart_rate", Semantics: "instant"}
-	for _, result := range []any{health.Statistics{}, health.Statistics{Count: 1, Mean: health.Number(72)}, json.RawMessage(`{"count":1,"unit":"<&"}`), health.Statistics{Mean: health.Number(math.Inf(1))}} {
+	for _, result := range []any{health.Statistics{}, health.Statistics{Count: 1, Mean: new(float64(72))}, json.RawMessage(`{"count":1,"unit":"<&"}`), health.Statistics{Mean: new(math.Inf(1))}} {
 		want, got := httptest.NewRecorder(), httptest.NewRecorder()
 		response.OK(want, map[string]any{"statistics": result, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
 		writeStatistics(got, req, result)
@@ -86,7 +86,7 @@ func TestDailyResponseDTOParity(t *testing.T) {
 
 func BenchmarkStatisticsCacheEncoding(b *testing.B) {
 	req := healthStatisticsRequest{Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant"}
-	result := health.Statistics{Count: 128, Unit: "count/min", Min: health.Number(60), Max: health.Number(90), Mean: health.Number(72)}
+	result := health.Statistics{Count: 128, Unit: "count/min", Min: new(float64(60)), Max: new(float64(90)), Mean: new(float64(72))}
 	for _, reuse := range []bool{false, true} {
 		name := "encode_twice"
 		if reuse {

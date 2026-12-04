@@ -16,19 +16,19 @@ func TestBatchValueArenaOwnership(t *testing.T) {
 	for i := range samples {
 		s := base
 		s.RecordID = strconv.Itoa(i)
-		s.Value = Number(float64(i))
+		s.Value = new(float64(i))
 		switch i % 5 {
 		case 1:
 			s.Metric, s.Unit = "body_mass", "lb"
 		case 2:
 			s.Metric, s.Unit = "oxygen_saturation", "fraction"
-			s.Value = Number(.95)
+			s.Value = new(.95)
 		case 3:
 			s.Deleted = true
 			s.Value = nil
 		case 4:
 			s.Metric, s.Unit = "body_temperature", "degF"
-			s.Value = Number(98.6)
+			s.Value = new(98.6)
 		}
 		samples[i] = s
 	}
@@ -66,7 +66,7 @@ func TestSampleTimestampReusePreservesZone(t *testing.T) {
 		s.Start = time.Date(2026, 10, 20, 12, 0, 0, ns, time.UTC)
 		for _, end := range []time.Time{s.Start, s.Start.In(time.FixedZone("east", 8*3600)), s.Start.Add(time.Nanosecond)} {
 			s.End = end
-			s.Value = Number(math.Copysign(0, -1))
+			s.Value = new(math.Copysign(0, -1))
 			got, e := marshalSampleFast(s)
 			want, e2 := json.Marshal(s)
 			if e != nil || e2 != nil || !bytes.Equal(got, want) {

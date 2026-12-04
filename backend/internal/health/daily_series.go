@@ -64,18 +64,18 @@ func (a *dailySeries) result(from, to time.Time) (Statistics, error) {
 	if !a.scalar {
 		return Aggregate(a.samples, from, to)
 	}
-	out := Statistics{Count: a.count, Unit: a.first.Unit, Min: Number(a.low), Max: Number(a.high)}
+	out := Statistics{Count: a.count, Unit: a.first.Unit, Min: new(a.low), Max: new(a.high)}
 	if a.first.Semantics == "instant" {
-		out.Mean = Number(a.total / float64(a.count))
+		out.Mean = new(a.total / float64(a.count))
 		if math.IsInf(a.total, 1) && !math.IsInf(a.high, 0) && a.low >= 0 {
 			scaled := 0.0
 			for _, v := range a.values {
 				scaled += v / a.high
 			}
-			out.Mean = Number((scaled / float64(a.count)) * a.high)
+			out.Mean = new((scaled / float64(a.count)) * a.high)
 		}
 	} else {
-		out.Total = Number(a.total)
+		out.Total = new(a.total)
 	}
 	return out, nil
 }

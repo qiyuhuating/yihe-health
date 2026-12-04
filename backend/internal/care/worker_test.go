@@ -247,7 +247,7 @@ func TestOfflineDeviceScanRunsOnceUntilNextOnlineSession(t *testing.T) {
 		last_online_at=CURRENT_TIMESTAMP(6)-INTERVAL 3 MINUTE,boot_seq=2,person_handled=1 WHERE device_id=1`); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if err := scanOffline(ctx, pool); err != nil {
 			t.Fatal(err)
 		}

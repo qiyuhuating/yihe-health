@@ -44,7 +44,7 @@ func TestSparseNetworkClassificationMatchesFullWalk(t *testing.T) {
 			t.Fatalf("%s: got %+v want %+v", ip, got, want)
 		}
 	}
-	for i := 0; i < 256; i++ {
+	for i := range 256 {
 		compare(fmt.Sprintf("203.0.113.%d", i))
 	}
 	for _, ip := range []string{"::ffff:203.0.113.1", "2001:db8::1", "2001:db8::2", "2001:db9::2", "198.51.100.8", "not-an-ip"} {
@@ -67,7 +67,7 @@ func TestAuditHistoryRetainsNewestAndCopies(t *testing.T) {
 	m := New()
 	now := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
-	for i := 0; i < 2010; i++ {
+	for i := range 2010 {
 		m.RecordDenied("198.51.100.8", "test", fmt.Sprint(i))
 	}
 	events, _ := m.History(200)
@@ -85,7 +85,7 @@ func TestAuditHistoryRetainsNewestAndCopies(t *testing.T) {
 func BenchmarkFileAuditHistory(b *testing.B) {
 	m := New()
 	m.now = func() time.Time { return time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC) }
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		m.RecordDenied("198.51.100.8", "test", "denied")
 	}
 	b.ReportAllocs()

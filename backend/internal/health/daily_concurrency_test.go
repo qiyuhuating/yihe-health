@@ -40,7 +40,7 @@ func TestDailyInvalidationDoesNotWaitOnLockedCacheRow(t *testing.T) {
 	}
 	defer tx.Rollback()
 	at := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
-	sample := Sample{RecordID: "independent", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1}
+	sample := Sample{RecordID: "independent", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	if _, _, err = SaveBatch(bounded, tx, Owner{OldID: 1}, []Sample{sample}); err != nil {
 		t.Fatal("owner 1 blocked by its own daily cache row", err)
 	}
@@ -66,10 +66,10 @@ func TestDailySnapshotRejectsConcurrentCorrection(t *testing.T) {
 	if _, err := p.ExecContext(ctx, "INSERT INTO metric_daily(cache_key,old_id,source,source_device,metric,semantics,record_day,offset_minutes) VALUES(?,?,?,?,?,?,?,?)", id, k.OldID, k.Source, k.SourceDevice, k.Metric, k.Semantics, k.Day, k.OffsetMinutes); err != nil {
 		t.Fatal(err)
 	}
-	sample := Sample{RecordID: "correct", Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1}
+	sample := Sample{RecordID: "correct", Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	save := func(v int64, n float64) {
 		t.Helper()
-		sample.Version, sample.Value = v, Number(n)
+		sample.Version, sample.Value = v, new(n)
 		tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
 			t.Fatal(err)

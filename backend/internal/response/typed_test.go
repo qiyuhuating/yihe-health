@@ -14,7 +14,7 @@ func TestWriteStructPreservesFlatContractAndStatus(t *testing.T) {
 		BaseResponse
 	}
 	w := httptest.NewRecorder()
-	WriteStruct(w, http.StatusAccepted, reply{Data: "ok", BaseResponse: BaseResponse{ReturnCode: CodeOK}})
+	WriteStruct(w, http.StatusAccepted, reply{Data: "ok", ReturnCode: CodeOK})
 	if w.Code != http.StatusAccepted || w.Body.String() != "{\"data\":\"ok\",\"returnCode\":\"1111\"}\n" {
 		t.Fatalf("flat JSON contract changed: status=%d body=%s", w.Code, w.Body.String())
 	}

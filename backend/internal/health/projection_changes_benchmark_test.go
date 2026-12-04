@@ -13,7 +13,7 @@ func BenchmarkStatisticsProjectionChanges(b *testing.B) {
 	samples := make([]Sample, 128)
 	for i := range samples {
 		at := from.Add(time.Duration(i) * time.Second)
-		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at, End: at, Version: 1, Value: Number(72), Metadata: map[string]string{"sensor": "heart_rate", "timestampBasis": "utc"}}
+		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at, End: at, Version: 1, Value: new(float64(72)), Metadata: map[string]string{"sensor": "heart_rate", "timestampBasis": "utc"}}
 	}
 	batch, err := PrepareBatch(samples)
 	if err != nil {
@@ -38,8 +38,8 @@ func BenchmarkStatisticsProjectionChanges(b *testing.B) {
 func TestStatisticsProjectionChangesCanonicalFields(t *testing.T) {
 	at := time.Date(2026, 10, 22, 0, 0, 0, 123456789, time.FixedZone("seconds", 61))
 	samples := []Sample{
-		{RecordID: "a", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at.UTC(), End: at.UTC(), Version: 1, Value: Number(math.Copysign(0, -1)), Metadata: map[string]string{"sensor": "hr"}},
-		{RecordID: "b", Source: string([]byte{0xff}), SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at, End: at, Version: 1, Value: Number(80)},
+		{RecordID: "a", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at.UTC(), End: at.UTC(), Version: 1, Value: new(math.Copysign(0, -1)), Metadata: map[string]string{"sensor": "hr"}},
+		{RecordID: "b", Source: string([]byte{0xff}), SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at, End: at, Version: 1, Value: new(float64(80))},
 		{RecordID: "c", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Start: at.UTC(), End: at.UTC(), Version: 2, Deleted: true},
 	}
 	batch, err := PrepareBatch(samples)

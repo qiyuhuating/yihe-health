@@ -17,7 +17,7 @@ func TestSlidingWindowDifferential(t *testing.T) {
 		rng := rand.New(rand.NewSource(int64(limit)))
 		now := time.Unix(1000, 0)
 		var reference []time.Time
-		for i := 0; i < 20000; i++ {
+		for i := range 20000 {
 			if i%100 == 0 {
 				now = now.Add(window)
 			} else {
@@ -87,21 +87,17 @@ func TestLimiterConcurrentQuotaAndIsolation(t *testing.T) {
 	r.RemoteAddr = "[2001:db8::1]:12345"
 	var accepted atomic.Int64
 	var workers sync.WaitGroup
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for range 128 {
 			l.sweep(time.Now())
 		}
-	}()
+	})
 	for range 128 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			if l.Allow(r) {
 				accepted.Add(1)
 			}
-		}()
+		})
 	}
 	workers.Wait()
 	if accepted.Load() != 30 {
@@ -153,8 +149,7 @@ func TestLimiterSweepAndClose(t *testing.T) {
 	}
 	var workers sync.WaitGroup
 	for range 8 {
-		workers.Add(1)
-		go func() { defer workers.Done(); l.Close() }()
+		workers.Go(func() { ; l.Close() })
 	}
 	workers.Wait()
 	select {

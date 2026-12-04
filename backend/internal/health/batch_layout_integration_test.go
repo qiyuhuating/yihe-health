@@ -27,7 +27,7 @@ func TestIndexedBatchPersistsAllVersionsAndTombstones(t *testing.T) {
 		s := base
 		s.RecordID = fmt.Sprint(i % 50)
 		s.Version = int64(i/50 + 1)
-		s.Value = Number(float64(60 + s.Version))
+		s.Value = new(float64(60 + s.Version))
 		if s.Version == 4 && i%7 == 0 {
 			s.Deleted = true
 			s.Value = nil
@@ -172,7 +172,7 @@ func TestConditionalPreviousPayloadPreservesMixedVersionsAndConflicts(t *testing
 		t.Fatal("mixed update/replay changed", rev, d, err)
 	}
 	a.Version = 6
-	b.Value = Number(199)
+	b.Value = new(float64(199))
 	if _, _, err := save([]Sample{a, b}); !errors.Is(err, ErrConflict) {
 		t.Fatal("equal-version conflict lost", err)
 	}
@@ -203,7 +203,7 @@ func TestBatchUnicodeCorrectionsMySQL(t *testing.T) {
 			c.SourceDevice = a.SourceDevice
 			a2, b2 := a, b
 			a2.Version = 2
-			a2.Value = Number(91)
+			a2.Value = new(float64(91))
 			a2.Start = a.Start.Add(10 * time.Second)
 			a2.End = a2.Start
 			b2.Version = 2
@@ -211,7 +211,7 @@ func TestBatchUnicodeCorrectionsMySQL(t *testing.T) {
 			b2.Value = nil
 			a3 := a2
 			a3.Version = 3
-			a3.Value = Number(92)
+			a3.Value = new(float64(92))
 			save := func(input []Sample, want int) {
 				t.Helper()
 				d, err := saveProtectedFixture(ctx, p, box, input)
@@ -224,13 +224,13 @@ func TestBatchUnicodeCorrectionsMySQL(t *testing.T) {
 
 			save([]Sample{a2, b2, a3}, 3)
 			conflict := a3
-			conflict.Value = Number(99)
+			conflict.Value = new(float64(99))
 			if _, err := saveProtectedFixture(ctx, p, box, []Sample{conflict, c}); !errors.Is(err, ErrConflict) {
 				t.Fatal("conflict", err)
 			}
 			b3 := b
 			b3.Version = 3
-			b3.Value = Number(73)
+			b3.Value = new(float64(73))
 			save([]Sample{b3, c}, 0)
 
 			got, err := ListChanges(ctx, p, 1, 0, 20, box)
@@ -277,7 +277,7 @@ func TestPackedBatchPreservesHistoryMySQL(t *testing.T) {
 	a, b, c := samples[0], samples[1], samples[2]
 	a2 := a
 	a2.Version = 2
-	a2.Value = Number(91)
+	a2.Value = new(float64(91))
 	c2 := c
 	c2.Version = 2
 	c2.Deleted = true
@@ -308,7 +308,7 @@ func TestPackedBatchPreservesHistoryMySQL(t *testing.T) {
 		t.Fatal("tombstone fallback", latest, err)
 	}
 	conflict := a2
-	conflict.Value = Number(99)
+	conflict.Value = new(float64(99))
 	if _, err := saveProtectedFixture(ctx, p, box, []Sample{samples[3], conflict}); !errors.Is(err, ErrConflict) {
 		t.Fatal("conflict", err)
 	}

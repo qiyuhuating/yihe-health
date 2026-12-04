@@ -24,8 +24,8 @@ func TestDecodeBMPUncompressedPixels(t *testing.T) {
 				binary.LittleEndian.PutUint32(data[22:], uint32(h))
 				binary.LittleEndian.PutUint16(data[26:], 1)
 				binary.LittleEndian.PutUint16(data[28:], uint16(8*channels))
-				for y := 0; y < height; y++ {
-					for x := 0; x < width; x++ {
+				for y := range height {
+					for x := range width {
 						pixel := data[54+y*stride+x*channels:]
 						pixel[0], pixel[1], pixel[2] = byte(x+y), byte(y), byte(x)
 					}
@@ -35,12 +35,12 @@ func TestDecodeBMPUncompressedPixels(t *testing.T) {
 					t.Fatalf("decode failed for channels=%d topDown=%t", channels, topDown)
 				}
 				rgba := img.(*image.RGBA)
-				for y := 0; y < height; y++ {
+				for y := range height {
 					srcY := y
 					if !topDown {
 						srcY = height - 1 - y
 					}
-					for x := 0; x < width; x++ {
+					for x := range width {
 						got := rgba.RGBAAt(x, y)
 						if got.R != byte(x) || got.G != byte(srcY) || got.B != byte(x+srcY) || got.A != 255 {
 							t.Fatalf("pixel (%d,%d), channels=%d topDown=%t: %+v", x, y, channels, topDown, got)
@@ -70,7 +70,7 @@ func TestDecodeBMPBitfieldsPixels(t *testing.T) {
 		for i, mask := range masks {
 			binary.LittleEndian.PutUint32(data[54+i*4:], mask)
 		}
-		for i := 0; i < width*height; i++ {
+		for i := range width * height {
 			binary.LittleEndian.PutUint32(data[66+i*4:], uint32(i)*2654435761)
 		}
 		img, _, _, ok := decodeBMP(data)
@@ -78,8 +78,8 @@ func TestDecodeBMPBitfieldsPixels(t *testing.T) {
 			t.Fatal("valid bitfields BMP rejected")
 		}
 		rgba := img.(*image.RGBA)
-		for y := 0; y < height; y++ {
-			for x := 0; x < width; x++ {
+		for y := range height {
+			for x := range width {
 				pixel := binary.LittleEndian.Uint32(data[66+((height-1-y)*width+x)*4:])
 				got := rgba.RGBAAt(x, y)
 				if got.R != scaleMask(pixel, masks[0]) || got.G != scaleMask(pixel, masks[1]) ||

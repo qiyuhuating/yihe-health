@@ -13,7 +13,7 @@ func TestMarshalSampleFastByteExact(t *testing.T) {
 	rand1 := rand.New(rand.NewSource(310581))
 	_, original := sampleBenchmarkInput()
 	oddStrings := []string{"watch", "设备-汉字", "\tbad", "a\\bc", "<bad>&", "emoji🙂", string([]byte{0xff, 0xfe}), ""}
-	for i := 0; i < 10000; i++ {
+	for i := range 10000 {
 		s := original
 		switch i % 8 {
 		case 0:

@@ -64,7 +64,7 @@ func healthLockOrderBody(label string) map[string]any {
 	at := time.Date(2026, 10, 22, 13, 0, 0, 0, time.UTC)
 	s := health.Sample{
 		RecordID: label, Source: "watch", SourceDevice: "WATCH001",
-		Metric: "heart_rate", Unit: "count/min", Value: health.Number(71),
+		Metric: "heart_rate", Unit: "count/min", Value: new(float64(71)),
 		Start: at, End: at, Version: 1,
 	}
 	return map[string]any{

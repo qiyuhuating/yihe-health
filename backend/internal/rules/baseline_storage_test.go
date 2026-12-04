@@ -45,7 +45,7 @@ func TestProtectedBaselineMatchesLegacyMySQL(t *testing.T) {
 			}
 			newSample := func(id string, observed time.Time, value float64) health.Sample {
 				return health.Sample{RecordID: id, Source: "watch", SourceDevice: sourceDevice, Metric: "heart_rate",
-					Unit: "count/min", Semantics: "instant", Value: health.Number(value), Start: observed, End: observed, Version: 1}
+					Unit: "count/min", Semantics: "instant", Value: new(value), Start: observed, End: observed, Version: 1}
 			}
 			var samples []health.Sample
 			for i, value := range []float64{60, 70, 80, 84, 92, 75} {

@@ -14,7 +14,7 @@ func TestPreparedPayloadChunksPreserveCanonicalOwnership(t *testing.T) {
 	for i := range samples {
 		s := base
 		s.RecordID = strconv.Itoa(i)
-		s.Value = Number(float64(i))
+		s.Value = new(float64(i))
 		if i == 70 {
 			s.Metadata = make(map[string]string, 32)
 			for j := range 32 {

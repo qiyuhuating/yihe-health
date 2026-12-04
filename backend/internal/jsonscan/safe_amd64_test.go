@@ -29,7 +29,7 @@ func TestVectorDispatchFallback(t *testing.T) {
 				}
 			}
 			for _, i := range positions {
-				for b := 0; b < 256; b++ {
+				for b := range 256 {
 					p[i] = byte(b)
 					s := string(p)
 					if Safe(s) != safeScalar(s) {

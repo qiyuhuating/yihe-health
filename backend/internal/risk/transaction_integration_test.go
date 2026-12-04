@@ -245,10 +245,8 @@ func TestMySQLRiskRejectsInactiveActorsAndConcurrentWrites(t *testing.T) {
 	riskExec(t, pool, "INSERT INTO care_staff_permission(admin_id,duty,assigned_by) VALUES(1,'supervisor',2)")
 	var wg sync.WaitGroup
 	failures := make(chan error, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			tx, _, err := careworkflow.BeginAuthorized(context.Background(), pool, 1, carepolicy.ManageRisk)
 			if err != nil {
 				failures <- err
@@ -262,7 +260,7 @@ func TestMySQLRiskRejectsInactiveActorsAndConcurrentWrites(t *testing.T) {
 			if err != nil {
 				failures <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(failures)
