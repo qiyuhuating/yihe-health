@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 
 	fastjson "github.com/goccy/go-json"
@@ -22,19 +23,29 @@ func StatisticsChanges(ctx context.Context, store db.RowsQuerier, owner, after, 
 		return nil, ErrInvalidChangeRevision
 	}
 	var records []Record
+	var scratch []byte
 	err := db.QueryEach(ctx, store, func(rows *sql.Rows) error {
 		var revision int64
-		var id string
-		var stored ProjectionPayload
-		if err := rows.Scan(&revision, &id, &stored.JSON, &stored.Cipher); err != nil {
+		var key, raw sql.RawBytes
+		var cipher sql.NullString
+		if err := rows.Scan(&revision, &key, &raw, &cipher); err != nil {
 			return err
 		}
 		if len(records) == statisticsChangeLimit {
 			return errors.New("statistics change budget exceeded")
 		}
-		payload, err := stored.Open(box, changePayloadScope(revision, owner, id))
-		if err != nil {
-			return err
+		if len(key) != 32 {
+			return errors.New("invalid statistics change identity width")
+		}
+		id := hex.EncodeToString(key)
+		payload := []byte(raw)
+		if cipher.Valid {
+			stored := ProjectionPayload{JSON: raw, Cipher: &cipher.String}
+			opened, err := stored.open(box, changePayloadScope(revision, owner, id), &scratch)
+			if err != nil {
+				return err
+			}
+			payload = opened
 		}
 		var record Record
 		if err := fastjson.Unmarshal(payload, &record); err != nil {
@@ -45,7 +56,7 @@ func StatisticsChanges(ctx context.Context, store db.RowsQuerier, owner, after, 
 		}
 		records = append(records, record)
 		return nil
-	}, "SELECT revision,LOWER(HEX(sample_id)),payload,payload_cipher FROM health_change WHERE old_id=? AND revision>? AND revision<=? ORDER BY revision LIMIT 257",
+	}, "SELECT revision,sample_id,payload,payload_cipher FROM health_change WHERE old_id=? AND revision>? AND revision<=? ORDER BY revision LIMIT 257",
 		owner, after, through)
 	if err != nil {
 		return nil, err

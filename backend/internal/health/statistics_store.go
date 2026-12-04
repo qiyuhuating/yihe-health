@@ -3,6 +3,8 @@ package health
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"time"
 
 	fastjson "github.com/goccy/go-json"
@@ -41,16 +43,28 @@ func LoadStatisticsSamples(ctx context.Context, store db.RowsQuerier, residentID
 	var ids []string
 	candidates := 0
 	projectionEligible := true
+	var scratch []byte
 	err := db.QueryEach(ctx, store, func(rows *sql.Rows) error {
 		candidates++
-		var id string
+		var key, raw sql.RawBytes
 		var revision, indexedStart int64
-		var stored ProjectionPayload
+		var cipher sql.NullString
 		var sample Sample
-		if err := rows.Scan(&id, &revision, &stored.JSON, &stored.Cipher, &indexedStart); err != nil {
+		if err := rows.Scan(&key, &revision, &raw, &cipher, &indexedStart); err != nil {
 			return err
 		}
-		payload, err := stored.OpenSample(box, id, residentID, revision)
+		if len(key) != 32 {
+			return errors.New("invalid statistics sample identity width")
+		}
+		var id string
+		if cipher.Valid || collectIDs {
+			id = hex.EncodeToString(key)
+		}
+		stored := ProjectionPayload{JSON: raw}
+		if cipher.Valid {
+			stored.Cipher = &cipher.String
+		}
+		payload, err := stored.openSample(box, id, residentID, revision, &scratch)
 		if err != nil {
 			return err
 		}
@@ -67,7 +81,7 @@ func LoadStatisticsSamples(ctx context.Context, store db.RowsQuerier, residentID
 			}
 		}
 		return nil
-	}, `SELECT LOWER(HEX(sample_id)),revision,payload,`+SampleCipherSQL+`,sample_start FROM health_sample
+	}, `SELECT sample_id,revision,payload,`+SampleCipherSQL+`,sample_start FROM health_sample
 		 WHERE old_id=? AND `+sourceFilter+` AND NOT deleted
 		 AND sample_start<?
 		 AND (sample_start>=? OR (?='interval' AND sample_end>=?))
