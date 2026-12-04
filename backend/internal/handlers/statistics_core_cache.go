@@ -346,9 +346,12 @@ func applyCoreChanges(s *coreSeries, revision int64, changes []health.Record, no
 	if len(updated) == 0 {
 		return &next
 	}
-	changedPoints := make([]corePoint, 0, len(updated))
+	var changedPoints []corePoint
 	for _, point := range updated {
 		if point.id != "" {
+			if changedPoints == nil {
+				changedPoints = make([]corePoint, 0, len(updated))
+			}
 			changedPoints = append(changedPoints, point)
 		}
 	}

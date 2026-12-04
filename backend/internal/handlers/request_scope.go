@@ -69,6 +69,10 @@ func beginScopedResidentReadOn(w http.ResponseWriter, r *http.Request, pool *sql
 	if !ok {
 		return nil, false
 	}
+	return beginScopedResidentReadFor(w, r, p, pool, oldID, action, isolation, revision)
+}
+
+func beginScopedResidentReadFor(w http.ResponseWriter, r *http.Request, p *session.Principal, pool *sql.DB, oldID int64, action carepolicy.Action, isolation sql.IsolationLevel, revision *int64) (*sql.Tx, bool) {
 	if p.Role == auth.RoleAdmin {
 		tx, _, err := careworkflow.BeginAuthorizedWithIsolation(r.Context(), pool, p.ID, action, isolation)
 		if errors.Is(err, careworkflow.ErrCapabilityDenied) {
