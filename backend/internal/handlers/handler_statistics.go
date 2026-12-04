@@ -80,6 +80,7 @@ func (h *Handler) healthStatistics(w http.ResponseWriter, r *http.Request) {
 		conflict409(w, err.Error())
 		return
 	}
+	var result any = out
 	if lookup.cacheable {
 		// The clock and samples came from the same repeatable-read view.
 		// New requests still validate the current committed revision; a
@@ -92,9 +93,10 @@ func (h *Handler) healthStatistics(w http.ResponseWriter, r *http.Request) {
 		b, err := json.Marshal(out)
 		if err == nil {
 			h.healthCache.put(lookup.key, lookup.revision, b, time.Now())
+			result = json.RawMessage(b)
 		}
 	}
-	writeStatistics(w, req, out)
+	writeStatistics(w, req, result)
 }
 
 type statisticsLookup struct {
@@ -153,8 +155,21 @@ func (h *Handler) lookupStatisticsCache(ctx context.Context, tx *sql.Tx, req hea
 	return
 }
 
+// Field order matches the previous sorted map envelope.
+type statisticsResponse struct {
+	Metric       string `json:"metric"`
+	ReturnCode   string `json:"returnCode"`
+	Semantics    string `json:"semantics"`
+	Source       string `json:"source"`
+	SourceDevice string `json:"sourceDevice"`
+	Statistics   any    `json:"statistics"`
+}
+
 func writeStatistics(w http.ResponseWriter, req healthStatisticsRequest, result any) {
-	response.OK(w, map[string]any{"statistics": result, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
+	response.WriteStruct(w, http.StatusOK, statisticsResponse{
+		Metric: req.Metric, ReturnCode: response.CodeOK, Semantics: req.Semantics,
+		Source: req.Source, SourceDevice: req.SourceDevice, Statistics: result,
+	})
 }
 
 // Refresh only a complete committed change range within the same read view
