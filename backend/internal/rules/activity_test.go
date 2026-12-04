@@ -52,7 +52,7 @@ func activitySamples(n int, semantics string) (Policy, []health.Sample, time.Tim
 	samples := make([]health.Sample, n)
 	for i := range samples {
 		at := from.Add(time.Duration(i+1) * 500 * time.Millisecond)
-		samples[i] = health.Sample{Source: "watch", SourceDevice: "one", Metric: "steps", Semantics: semantics, Value: health.Number(float64(i + 100)), Start: at, End: at.Add(100 * time.Millisecond)}
+		samples[i] = health.Sample{Source: "watch", SourceDevice: "one", Metric: "steps", Semantics: semantics, Value: new(float64(i + 100)), Start: at, End: at.Add(100 * time.Millisecond)}
 		if semantics == "daily_total" {
 			samples[i].End = at
 		}
@@ -67,7 +67,7 @@ func TestActivityWindowMatchesHistoricalSemantics(t *testing.T) {
 				p, samples, from, to := activitySamples(3, semantics)
 				switch scenario {
 				case "reset":
-					samples[1].Value = health.Number(1)
+					samples[1].Value = new(float64(1))
 				case "mixed":
 					samples[1].Semantics = "instant"
 				case "overlap":
@@ -125,7 +125,7 @@ func TestActivityNightMatchesPolicyAcrossChanges(t *testing.T) {
 				from, _ := time.Parse(time.RFC3339, date)
 				for i := 0; i < 48*60; i += 17 {
 					at := from.Add(time.Duration(i) * time.Minute)
-					sample := health.Sample{Semantics: "interval", Metric: "activity", Value: health.Number(1), Start: at, End: at.Add(time.Second)}
+					sample := health.Sample{Semantics: "interval", Metric: "activity", Value: new(float64(1)), Start: at, End: at.Add(time.Second)}
 					var window activityWindow
 					window.add(previousPolicy, sample, at, sample.End)
 					window.add(p, sample, at, sample.End)
@@ -208,7 +208,7 @@ func TestActivityCounterCalendarEquivalent(t *testing.T) {
 						_, offset := at.Zone()
 						at = at.In(time.FixedZone("", offset))
 					}
-					samples[i] = health.Sample{Semantics: "daily_total", Value: health.Number(float64(100 + i)), Start: at, Metadata: map[string]string{"counterTimezone": counterZone}}
+					samples[i] = health.Sample{Semantics: "daily_total", Value: new(float64(100 + i)), Start: at, Metadata: map[string]string{"counterTimezone": counterZone}}
 				}
 				switch scenario {
 				case "reset":
@@ -216,9 +216,9 @@ func TestActivityCounterCalendarEquivalent(t *testing.T) {
 					samples[0].Start = from
 					samples[1].Start = from.Add(3 * time.Hour)
 					samples[2].Start = from.Add(4 * time.Hour)
-					samples[1].Value, samples[2].Value = health.Number(10), health.Number(20)
+					samples[1].Value, samples[2].Value = new(float64(10)), new(float64(20))
 				case "rollback":
-					samples[1].Value = health.Number(1)
+					samples[1].Value = new(float64(1))
 				case "conflict":
 					samples[1].Start = samples[0].Start
 				case "reorder":
@@ -256,8 +256,8 @@ func TestActivityCounterLocationChangeReinterpretsPreviousDate(t *testing.T) {
 	// Both samples encode UTC-4, but New York still used UTC-5 at the first
 	// instant. Its counter date must be reevaluated in the second location.
 	samples := []health.Sample{
-		{Semantics: "daily_total", Value: health.Number(100), Start: from.In(time.FixedZone("", -4*3600))},
-		{Semantics: "daily_total", Value: health.Number(250), Start: from.Add(3 * time.Hour).In(loc)},
+		{Semantics: "daily_total", Value: new(float64(100)), Start: from.In(time.FixedZone("", -4*3600))},
+		{Semantics: "daily_total", Value: new(float64(250)), Start: from.Add(3 * time.Hour).In(loc)},
 	}
 	var window activityWindow
 	for _, sample := range samples {

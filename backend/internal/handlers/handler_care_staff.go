@@ -102,7 +102,7 @@ func (h *Handler) careAccessAudit(w http.ResponseWriter, r *http.Request) {
 	items, err := db.QueryList(r.Context(), tx, func(rows *sql.Rows) (map[string]any, error) {
 		var id int64
 		var role, resource, method string
-		var created interface{}
+		var created any
 		if err := rows.Scan(&id, &role, &resource, &method, &created); err != nil {
 			return nil, err
 		}

@@ -11,7 +11,7 @@ import (
 func TestSleepSortedUnionDifferential(t *testing.T) {
 	rng := rand.New(rand.NewSource(102601))
 	stages := []string{"asleep", "core", "deep", "rem", "awake", "in_bed", "", "unrecognized"}
-	for trial := 0; trial < 1200; trial++ {
+	for trial := range 1200 {
 		from := time.Date([]int{1, 2026, 9999}[trial%3], 10, 26, 0, 0, 0, 0, time.FixedZone("reporting", (trial%29-14)*3600))
 		to := from.Add(24 * time.Hour)
 		if trial%17 == 0 {
@@ -28,7 +28,7 @@ func TestSleepSortedUnionDifferential(t *testing.T) {
 			if i%5 == 0 {
 				start = from.Add(-time.Minute)
 			}
-			s := Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: Number(0), Start: start, End: start.Add(time.Duration(rng.Intn(400)-10)*time.Minute + time.Duration(rng.Intn(1000))), Stage: stages[rng.Intn(len(stages))]}
+			s := Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: new(float64(0)), Start: start, End: start.Add(time.Duration(rng.Intn(400)-10)*time.Minute + time.Duration(rng.Intn(1000))), Stage: stages[rng.Intn(len(stages))]}
 			if i%7 == 0 {
 				s.End = from.Add(24*time.Hour + time.Minute)
 			}
@@ -67,7 +67,7 @@ func BenchmarkSleepWindowLayout(b *testing.B) {
 			samples := make([]Sample, n)
 			for i := range samples {
 				start := from.Add(time.Duration((i*7919)%n) * time.Second)
-				s := Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: Number(0), Start: start, End: start.Add(500 * time.Millisecond), Stage: []string{"deep", "awake", "core"}[i%3]}
+				s := Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: new(float64(0)), Start: start, End: start.Add(500 * time.Millisecond), Stage: []string{"deep", "awake", "core"}[i%3]}
 				if scenario == "outside" {
 					s.Start = s.Start.Add(-72 * time.Hour)
 					s.End = s.End.Add(-72 * time.Hour)

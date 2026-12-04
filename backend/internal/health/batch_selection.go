@@ -22,6 +22,8 @@ type preparedSample struct {
 type storedSample struct {
 	version, revision int64
 	payload           []byte
+	exists            bool
+	final             uint8
 }
 
 type batchSelection struct {
@@ -33,10 +35,10 @@ type batchSelection struct {
 
 // selectBatch preserves input order and every accepted intermediate version.
 // previous is transaction-private and is updated only after conflict checks.
-// slots reuses the current batch's query-membership map, initially all zero.
-// Its nonzero values identify one-based final positions, not input indices.
+// slots maps binary identities to one-based first input indices. The
+// corresponding private prior state records the final position, if selected.
 // The caller assigns revisions in events order after reserving owner clocks.
-func selectBatch(input []preparedSample, previous map[string]storedSample, slots map[string]uint8) (batchSelection, error) {
+func selectBatch(input []preparedSample, previous []storedSample, slots map[[32]byte]uint8) (batchSelection, error) {
 	// uint8 is intentional: a validated batch has at most 200 slots.
 	// Reject a larger batch here too so future internal callers cannot wrap.
 	if len(input) < 1 || len(input) > 200 {
@@ -48,8 +50,8 @@ func selectBatch(input []preparedSample, previous map[string]storedSample, slots
 	}
 	for index := range input {
 		item := &input[index]
-		prior, exists := previous[item.id]
-		if exists && item.sample.Version <= prior.version {
+		prior := &previous[slots[item.key]-1]
+		if prior.exists && item.sample.Version <= prior.version {
 			if item.sample.Version == prior.version && !bytes.Equal(prior.payload, item.payload) {
 				var old Sample
 				if err := json.Unmarshal(prior.payload, &old); err != nil {
@@ -64,13 +66,13 @@ func selectBatch(input []preparedSample, previous map[string]storedSample, slots
 			result.cursor = max(result.cursor, prior.revision)
 			continue
 		}
-		if slot := slots[item.id]; slot == 0 {
+		if prior.final == 0 {
 			result.final = append(result.final, uint8(index))
-			slots[item.id] = uint8(len(result.final))
+			prior.final = uint8(len(result.final))
 		} else {
-			result.final[slot-1] = uint8(index)
+			result.final[prior.final-1] = uint8(index)
 		}
-		previous[item.id] = storedSample{item.sample.Version, 0, item.payload}
+		prior.version, prior.revision, prior.payload, prior.exists = item.sample.Version, 0, item.payload, true
 		result.events = append(result.events, uint8(index))
 	}
 	return result, nil

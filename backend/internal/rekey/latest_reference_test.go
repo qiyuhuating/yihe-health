@@ -29,7 +29,7 @@ func TestLatestReferenceRotationMySQL(t *testing.T) {
 	samples := make([]health.Sample, 64)
 	for i := range samples {
 		at := time.Date(2026, 10, 22, 12, 0, i, 0, time.UTC)
-		samples[i] = health.Sample{RecordID: at.Format(time.RFC3339), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Start: at, End: at, Value: health.Number(70), Version: 1}
+		samples[i] = health.Sample{RecordID: at.Format(time.RFC3339), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Start: at, End: at, Value: new(float64(70)), Version: 1}
 	}
 	batch, err := health.PrepareBatch(samples)
 	if err != nil {

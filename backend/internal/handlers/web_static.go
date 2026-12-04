@@ -66,7 +66,7 @@ func cacheControlFor(urlPath string) string {
 }
 
 func acceptsEncoding(r *http.Request, target string) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
 		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
 		if !strings.EqualFold(strings.TrimSpace(name), target) {
 			continue

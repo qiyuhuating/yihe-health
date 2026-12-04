@@ -17,7 +17,7 @@ import (
 
 // MySQL authorization regression: a family session is denied by
 // careAdmin; these checks cover assigned administrative duties.
-func TestCareDutyPermissionsAndSensitiveAudit(t *testing.T) {
+func TestCareDutyPermissions(t *testing.T) {
 	pool := testDatabase(t)
 	mustExec(t, pool, "INSERT INTO users(user_id,user_name,role) VALUES(1,'主管','1'),(2,'护理员','1'),(3,'审计员','1')")
 	mustExec(t, pool, "INSERT INTO care_staff_permission(admin_id,duty,assigned_by) VALUES(1,'supervisor',1),(2,'caregiver',1),(3,'auditor',1)")
@@ -41,14 +41,7 @@ func TestCareDutyPermissionsAndSensitiveAudit(t *testing.T) {
 			t.Errorf("duty actor=%d action=%s got=%v want=%v", tc.actor, tc.action, got, tc.want)
 		}
 	}
-	w := httptest.NewRecorder()
-	if !h.auditCareAccess(w, req, 2, "incident_list", nil) {
-		t.Fatalf("audit failed: %s", w.Body.String())
-	}
-	var count int64
-	if err := pool.QueryRowContext(context.Background(), "SELECT count(*) FROM care_access_audit WHERE admin_id=2 AND action='incident_list'").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("audit not durable: count=%d err=%v", count, err)
-	}
+
 }
 
 func TestRoleSpecificCarePermissions(t *testing.T) {

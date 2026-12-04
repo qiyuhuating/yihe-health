@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +106,7 @@ func TestMySQLMigrationLineEndingsAndTampering(t *testing.T) {
 			t.Fatal("fresh ledger changed the legacy raw-byte format")
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	for _, style := range []string{"lf", "crlf", "mixed-ledger", "original-artifact"} {
 		t.Run(style, func(t *testing.T) {
 			for index, name := range names {

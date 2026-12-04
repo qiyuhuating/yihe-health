@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"yihe-care/internal/carepolicy"
 	"yihe-care/internal/health"
 	"yihe-care/internal/response"
 )
@@ -23,6 +24,26 @@ type dailyCacheRow struct {
 	stored  health.ProjectionPayload
 	message string
 	updated time.Time
+}
+
+type dailyResponseItem struct {
+	ComputedRevision int64     `json:"computedRevision"`
+	Day              string    `json:"day"`
+	Message          string    `json:"message"`
+	Statistics       any       `json:"statistics"`
+	Status           string    `json:"status"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+}
+
+type dailyResponse struct {
+	AlgorithmVersion int                 `json:"algorithmVersion"`
+	Items            []dailyResponseItem `json:"items"`
+	Metric           string              `json:"metric"`
+	OffsetMinutes    int                 `json:"offsetMinutes"`
+	ReturnCode       string              `json:"returnCode"`
+	Semantics        string              `json:"semantics"`
+	Source           string              `json:"source"`
+	SourceDevice     string              `json:"sourceDevice"`
 }
 
 func (h *Handler) healthDaily(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +82,7 @@ func (h *Handler) healthDaily(w http.ResponseWriter, r *http.Request) {
 		keys[n] = ids[n]
 	}
 	ctx := r.Context()
-	tx, ok := h.beginScopedHealthRead(w, r, oldID)
+	tx, ok := beginScopedResidentReadFor(w, r, p, h.DB.DB, oldID, carepolicy.ReadHealthData, sql.LevelReadCommitted, nil)
 	if !ok {
 		return
 	}
@@ -125,7 +146,7 @@ func (h *Handler) healthDaily(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	items := make([]map[string]any, 0, req.Days)
+	items := make([]dailyResponseItem, 0, req.Days)
 	for n, id := range ids {
 		item, found := cached[id]
 		if !found {
@@ -144,12 +165,12 @@ func (h *Handler) healthDaily(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		items = append(items, map[string]any{"day": days[n], "status": status, "statistics": result, "message": item.message, "computedRevision": item.rev, "updatedAt": item.updated})
+		items = append(items, dailyResponseItem{Day: days[n], Status: status, Statistics: result, Message: item.message, ComputedRevision: item.rev, UpdatedAt: item.updated})
 	}
 	if internalError(w, tx.Commit()) {
 		return
 	}
-	response.OK(w, map[string]any{"items": items, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics, "offsetMinutes": req.OffsetMinutes, "algorithmVersion": health.DailyAlgorithmVersion})
+	response.WriteStruct(w, http.StatusOK, dailyResponse{Items: items, Source: req.Source, SourceDevice: req.SourceDevice, Metric: req.Metric, Semantics: req.Semantics, OffsetMinutes: req.OffsetMinutes, AlgorithmVersion: health.DailyAlgorithmVersion, ReturnCode: response.CodeOK})
 }
 
 func readDailyRows(ctx context.Context, tx *sql.Tx, keys []any, cached map[string]dailyCacheRow, locked bool) error {

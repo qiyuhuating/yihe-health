@@ -10,7 +10,7 @@ export class WatchVault {
   private static creating: Promise<void> | undefined = undefined;
   private readonly alias: string = 'yihe.watch.vault.aesgcm.v1';
   private readonly maxBytes: number = 1024 * 1024;
-  private encoder: util.TextEncoder = new util.TextEncoder();
+  private readonly encoder: util.TextEncoder = new util.TextEncoder();
   private base64: util.Base64Helper = new util.Base64Helper();
 
   private properties(purpose: number): huks.HuksParam[] {

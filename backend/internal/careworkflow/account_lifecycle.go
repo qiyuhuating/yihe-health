@@ -68,12 +68,8 @@ func ChangeAccountStatus(ctx context.Context, store *db.Database, actorID, targe
 			return err
 		}
 		if assignedDuty == "supervisor" {
-			others, err := accountrepo.ActiveSupervisorsOtherThan(ctx, tx, targetID)
-			if err != nil {
+			if err := carerepo.RequireOtherActiveSupervisor(ctx, tx, targetID); err != nil {
 				return err
-			}
-			if others == 0 {
-				return carerepo.ErrLastSupervisor
 			}
 		}
 	}
@@ -81,7 +77,7 @@ func ChangeAccountStatus(ctx context.Context, store *db.Database, actorID, targe
 		return err
 	}
 	if status == "retired" {
-		if err := accountrepo.RetireDuty(ctx, tx, targetID); err != nil {
+		if err := carerepo.RemoveDuty(ctx, tx, targetID); err != nil {
 			return err
 		}
 	}

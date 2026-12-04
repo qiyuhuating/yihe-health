@@ -54,7 +54,7 @@ func TestSameOwnerPageCoalesceMySQL(t *testing.T) {
 		samples := make([]health.Sample, width)
 		for i := range samples {
 			ts := at.Add(time.Duration(i) * time.Second)
-			samples[i] = health.Sample{RecordID: fmt.Sprintf("sample-%d", i), Source: "watch", SourceDevice: fmt.Sprintf("WATCH%03d", id), Metric: "heart_rate", Unit: "count/min", Value: health.Number(60 + float64(version%30)), Start: ts, End: ts, Version: int64(version)}
+			samples[i] = health.Sample{RecordID: fmt.Sprintf("sample-%d", i), Source: "watch", SourceDevice: fmt.Sprintf("WATCH%03d", id), Metric: "heart_rate", Unit: "count/min", Value: new(60 + float64(version%30)), Start: ts, End: ts, Version: int64(version)}
 		}
 		return samples
 	}
@@ -165,7 +165,7 @@ func TestSameOwnerPageCoalesceMySQL(t *testing.T) {
 		t.Fatal("rollback/ack", cursors, err)
 	}
 	conflict := makeUpload(1, 2)
-	conflict[0].Value = health.Number(99)
+	conflict[0].Value = new(float64(99))
 	if cursors, _, err = save(1, [][]health.Sample{makeUpload(1, 2), conflict}, true, nil); !errors.Is(err, health.ErrConflict) || len(cursors) != 0 || count(1) != width {
 		t.Fatal("conflict/ack", cursors, err)
 	}
@@ -189,7 +189,7 @@ func TestSameOwnerPageCoalesceMySQL(t *testing.T) {
 	start := time.Now()
 	stamp := start.UnixMicro()
 	var acks, commits []float64
-	for round := 0; round < rounds; round++ {
+	for round := range rounds {
 		for id := 1; id <= owners; id++ {
 			first, second := makeUpload(id, 2+2*round), makeUpload(id, 3+2*round)
 			arrived := time.Now()

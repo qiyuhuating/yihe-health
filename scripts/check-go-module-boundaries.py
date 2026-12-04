@@ -28,12 +28,12 @@ for line in result.stdout.splitlines():
     source, sep, imports = line.partition("|")
     if not sep or not source.startswith(PREFIX):
         continue
-    source = source[len(PREFIX):]
+    source = source.removeprefix(PREFIX)
     packages.add(source)
     for dependency in imports.split():
         if not dependency.startswith(PREFIX):
             continue
-        dependency = dependency[len(PREFIX):]
+        dependency = dependency.removeprefix(PREFIX)
         edges += 1
         if source.endswith("repo"):
             if dependency == "handlers" or dependency.endswith("workflow"):

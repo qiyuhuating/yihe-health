@@ -13,7 +13,7 @@ func TestAlgorithmSameDayCounterRollback(t *testing.T) {
 	var w activityWindow
 	for i, v := range []float64{1000, 900, 1000} {
 		at := from.Add(time.Duration(i+1) * time.Minute)
-		w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: health.Number(v), Start: at, End: at}, from, from.Add(15*time.Minute))
+		w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: new(v), Start: at, End: at}, from, from.Add(15*time.Minute))
 	}
 	if v, ok := w.value(); ok {
 		t.Fatalf("unconfirmed same-day rollback accepted as %v steps", v)
@@ -26,7 +26,7 @@ func TestAlgorithmMidnightResetWithoutValueDrop(t *testing.T) {
 	var w activityWindow
 	for i, v := range []float64{100, 250} {
 		at := from.Add(time.Duration(4+i*6) * time.Minute)
-		w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: health.Number(v), Start: at, End: at}, from, from.Add(15*time.Minute))
+		w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: new(v), Start: at, End: at}, from, from.Add(15*time.Minute))
 	}
 	if v, ok := w.value(); !ok || v != 250 {
 		t.Fatalf("got (%v,%v); device resets daily: observed new-day increment at least250, default alert threshold200", v, ok)
@@ -83,7 +83,7 @@ func TestActivityCounterDayTimezone(t *testing.T) {
 				if tc.offsetChange && i == 1 {
 					at = at.In(time.FixedZone("", 8*3600))
 				}
-				w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: health.Number(v), Start: at, End: at, Metadata: map[string]string{"counterTimezone": tc.zone}}, from, from.Add(15*time.Minute))
+				w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: new(v), Start: at, End: at, Metadata: map[string]string{"counterTimezone": tc.zone}}, from, from.Add(15*time.Minute))
 			}
 			got, ok := w.value()
 			if ok != tc.ok || ok && got != tc.want {
@@ -114,7 +114,7 @@ func TestActivityCounterResetEdges(t *testing.T) {
 			var w activityWindow
 			for i, v := range tc.values {
 				at := from.Add(time.Duration(tc.minutes[i]) * time.Minute)
-				w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: health.Number(v), Start: at, End: at}, from, from.Add(15*time.Minute))
+				w.add(p, health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "daily_total", Value: new(v), Start: at, End: at}, from, from.Add(15*time.Minute))
 			}
 			got, ok := w.value()
 			if ok != tc.ok || ok && got != tc.want {
@@ -127,7 +127,7 @@ func TestActivityIntervalUsesConservedAllocation(t *testing.T) {
 	p := Default()
 	loc, _ := time.LoadLocation(p.Timezone)
 	start := time.Date(2026, 10, 18, 23, 59, 0, 0, loc)
-	s := health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "interval", Value: health.Number(1), Start: start, End: start.Add(2 * time.Minute)}
+	s := health.Sample{Source: "watch", SourceDevice: "A", Metric: "steps", Semantics: "interval", Value: new(float64(1)), Start: start, End: start.Add(2 * time.Minute)}
 	sum := 0.0
 	for i, want := range []float64{1, 0} {
 		var w activityWindow

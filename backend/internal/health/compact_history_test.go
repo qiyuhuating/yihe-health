@@ -37,7 +37,7 @@ func TestExperimentalCompactHistoryMySQL(t *testing.T) {
 		t.Fatal("packed replay", d, err)
 	}
 	conflict := a
-	conflict.Value = Number(110)
+	conflict.Value = new(float64(110))
 	if _, err := saveProtectedFixture(packed, p, box, []Sample{conflict}); !errors.Is(err, ErrConflict) {
 		t.Fatal("conflict", err)
 	}

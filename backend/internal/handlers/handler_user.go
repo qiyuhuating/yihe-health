@@ -59,7 +59,7 @@ func (h *Handler) userSelect(w http.ResponseWriter, r *http.Request) {
 			"role": role, "password": nil,
 		}, nil
 	}, `SELECT user_id,user_name,user_phone,role,user_phone_cipher,user_phone_lookup,user_phone_protected FROM users
- WHERE (user_phone_protected=false AND user_phone=?) OR (user_phone_protected=true AND user_phone_lookup=?)`, phone, lookup)
+ WHERE `+userphone.AccountMatch, phone, lookup)
 	if internalError(w, err) || internalError(w, tx.Commit()) {
 		return
 	}

@@ -17,10 +17,10 @@ func TestBatchVersionsHistoryAndConflictRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	newer := s
 	newer.Version = 2
-	newer.Value = Number(80)
+	newer.Value = new(float64(80))
 	tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestBatchVersionsHistoryAndConflictRollback(t *testing.T) {
 	other := s
 	other.RecordID = "other"
 	conflict := newer
-	conflict.Value = Number(90)
+	conflict.Value = new(float64(90))
 	_, _, err = SaveBatch(ctx, tx, Owner{OldID: 1}, []Sample{other, conflict})
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal("same version changed content", err)

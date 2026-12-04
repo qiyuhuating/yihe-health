@@ -16,7 +16,7 @@ import (
 )
 
 func (h *Handler) genDeviceNo(ctx context.Context) (string, error) {
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		s, err := securecode.Generate(8)
 		if err != nil {
 			return "", err

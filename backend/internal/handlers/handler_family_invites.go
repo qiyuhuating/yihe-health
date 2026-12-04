@@ -128,13 +128,7 @@ func (h *Handler) inviteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	count := int64(1)
 	if c, ok := int64Val(m, "count"); ok {
-		count = c
-		if count < 1 {
-			count = 1
-		}
-		if count > 50 {
-			count = 50
-		}
+		count = min(max(c, 1), 50)
 	}
 	createUser := creatorName(r)
 
@@ -235,7 +229,7 @@ func parseInvitationExpiry(m map[string]any) (*time.Time, bool) {
 
 func unusedInvitationCode(ctx context.Context, tx *sql.Tx) (string, error) {
 	code := ""
-	for a := 0; a < 20; a++ { // 最多 20 次重试保唯一
+	for range 20 { // 最多 20 次重试保唯一
 		c, err := securecode.Generate(8)
 		if err != nil {
 			return "", err

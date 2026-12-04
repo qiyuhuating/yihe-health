@@ -6,11 +6,11 @@
 
 | 组件 | 当前实现 | 职责与边界 |
 | --- | --- | --- |
-| 桌面端（`desktop/`） | Tauri 2、Rust 1.100.0、WebView2 | 单实例、受限原生 IPC、校验并启动 Go 子进程、窗口和退出管理；不在网页中暴露桌面控制令牌 |
+| 桌面端（`desktop/`） | Tauri 2、Rust 1.100.1、WebView2 | 单实例、受限原生 IPC、校验并启动 Go 子进程、窗口和退出管理；不在网页中暴露桌面控制令牌 |
 | 前端（`frontend/`） | Vue 3.5.45、Vue Router 4.6.4、Element Plus 2.14.8、ECharts 6.1.0、Leaflet 1.9.4、Vite 8.3.8、TypeScript 6.0.3 | 管理员及家属工作台、表单、图表、位置展示和连接状态；不直接访问数据库 |
 | Go 服务（`backend/`） | Go 1.27.4、`net/http`、`goccy/go-json`、`go-sql-driver/mysql` | `/api/v1/` 业务接口、权限与事务、会话和 CSRF、设备身份与可选签名校验、静态前端资源；不负责安装 MySQL |
 | 持久化 | MySQL 8.4、`database/sql` | 业务数据、会话、审计、健康及位置记录、图片 BLOB；不进行 PostgreSQL 生产双写或外部对象存储兜底 |
-| 手表及模拟器（`YiheWatch/`、`watch-sim/`） | HarmonyOS ArkTS、Rust 1.100.0 | 按服务端设备契约上报采样与 SOS；不能直接写数据库 |
+| 手表及模拟器（`YiheWatch/`、`watch-sim/`） | HarmonyOS ArkTS、Rust 1.100.1 | 按服务端设备契约上报采样与 SOS；不能直接写数据库 |
 
 `preview` 使用 MySQL 单库；旧文档中的 PostgreSQL 分析投影、S3/SeaweedFS 和本地图片回退仅属于历史方案，不应据此部署当前版本。
 
@@ -51,6 +51,12 @@ sequenceDiagram
 ```
 
 桌面应用的用户资料存放于用户数据目录，不应放进安装目录。`runtime/server.json` 只用于进程发现，既不是数据库连接配置，也不是身份凭据.
+
+## 服务停止与流量排空
+
+`GET /readyz` 仅在业务数据库就绪且未开始排空时返回 200；`/healthz` 保持进程存活语义。服务状态接口保持 HTTP 200，并通过 `databaseReady` 和 `draining` 暴露业务准入状态。
+
+系统信号、父进程退出和桌面退出请求统一由进程所有者协调。停止时永久拒绝新业务请求，先排空 HTTP（最多 10 秒），再按会话维护、数据库工作器及连接池的顺序清理（共享 20 秒预算）。排空或清理超时以非零状态退出，不保证最终 flush 成功。systemd、Compose 和桌面 sidecar 的停止预算为 35 秒。
 
 ## 初始化与访问隔离
 

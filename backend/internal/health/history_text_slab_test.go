@@ -20,7 +20,7 @@ func TestTextHistorySlabIndependentEnvelopes(t *testing.T) {
 	samples := make([]Sample, 64)
 	for i := range samples {
 		at := time.Unix(int64(i+1), 0).UTC()
-		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	}
 	batch, err := PrepareBatch(samples)
 	if err != nil {

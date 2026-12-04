@@ -163,7 +163,7 @@ async function createInviteCode() {
       oldId: createForm.oldId, count: createForm.count, expireDays
     })
     if (data.returnCode !== '1111') throw new Error(data.message || '生成邀请码失败')
-    createdCodes.value = data.codes || []
+    createdCodes.value = data.codes ?? []
     createDialogVisible.value = false
     resultDialogVisible.value = true
     await searchInviteCodes()

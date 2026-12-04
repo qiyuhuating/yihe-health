@@ -150,8 +150,7 @@ func TestStoreCloseIsConcurrentAndDoesNotRevoke(t *testing.T) {
 	account := s.Create(Principal{Role: "ADMIN", ID: 1})
 	var workers sync.WaitGroup
 	for range 16 {
-		workers.Add(1)
-		go func() { defer workers.Done(); s.Close() }()
+		workers.Go(func() { ; s.Close() })
 	}
 	done := make(chan struct{})
 	go func() { workers.Wait(); close(done) }()

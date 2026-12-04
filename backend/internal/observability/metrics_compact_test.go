@@ -13,7 +13,7 @@ func scrapeValues(r *Registry) map[string]string {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 	values := make(map[string]string)
-	for _, line := range strings.Split(w.Body.String(), "\n") {
+	for line := range strings.SplitSeq(w.Body.String(), "\n") {
 		if i := strings.LastIndexByte(line, ' '); i > 0 && line[0] != '#' {
 			values[line[:i]] = line[i+1:]
 		}
@@ -72,13 +72,11 @@ func TestCompactHistogramConcurrentScrapeSnapshot(t *testing.T) {
 	labels := `route="a",method="GET",status="200"`
 	r.observeHTTP(httpLabels{"a", "GET", 200}, .125)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for range 10000 {
 			r.observeHTTP(httpLabels{"a", "GET", 200}, .125)
 		}
-	}()
+	})
 	for range 50 {
 		values := scrapeValues(r)
 		count, err := strconv.ParseFloat(values["yihe_http_duration_seconds_count{"+labels+"}"], 64)
@@ -105,7 +103,7 @@ func TestHistogramNamesOverrideManualValuesAndStaySorted(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 	var previous string
 	count := 0
-	for _, line := range strings.Split(w.Body.String(), "\n") {
+	for line := range strings.SplitSeq(w.Body.String(), "\n") {
 		if line == "" || line[0] == '#' {
 			continue
 		}

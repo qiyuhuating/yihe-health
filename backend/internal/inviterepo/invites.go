@@ -54,16 +54,6 @@ func LockCode(ctx context.Context, tx *sql.Tx, code string) (LockedCode, error) 
 	return invitation, err
 }
 
-func PhoneRegistered(ctx context.Context, tx *sql.Tx, phone, lookup string) (bool, error) {
-	var registered bool
-	err := tx.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM users WHERE
-		    (user_phone_protected=false AND user_phone=?) OR
-		    (user_phone_protected=true AND user_phone_lookup=?))
-		    OR EXISTS(SELECT 1 FROM family WHERE `+userphone.FamilyMatch+`)`, phone, lookup, phone, lookup).Scan(&registered)
-	return registered, err
-}
-
 type ResidentBinding struct {
 	Name     *string
 	FamilyID *int64
@@ -82,7 +72,7 @@ func LockPasswordlessFamily(ctx context.Context, tx *sql.Tx, familyID int64, pho
 	err := tx.QueryRowContext(ctx,
 		`SELECT family_id FROM family
 		 WHERE family_id=? AND `+userphone.FamilyMatch+` AND family_password IS NULL
-		 AND NOT EXISTS(SELECT 1 FROM users WHERE (user_phone_protected=false AND user_phone=?) OR (user_phone_protected=true AND user_phone_lookup=?)) FOR UPDATE`,
+		 AND NOT EXISTS(SELECT 1 FROM users WHERE `+userphone.AccountMatch+`) FOR UPDATE`,
 		familyID, phone, lookup, phone, lookup).Scan(&id)
 	return id, err
 }

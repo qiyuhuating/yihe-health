@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,12 +95,7 @@ func oldAccess(method, path string) accesspolicy.Access {
 	return accesspolicy.Admin
 }
 func oldExempt(path string) bool {
-	for _, p := range exemptPaths {
-		if p == path {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(exemptPaths, path)
 }
 func contractPaths() []string {
 	paths := map[string]bool{"/api/v1/unknown": true, "/API/v1/device/sos": true, "/api/v1/device/sos/": true, "/bad": true}

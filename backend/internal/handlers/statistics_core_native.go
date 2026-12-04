@@ -121,8 +121,8 @@ func coreQuery(s *coreSeries, from, to int64) (health.Statistics, bool) {
 		return health.Statistics{}, true
 	case 1:
 		return health.Statistics{Count: int(result.count), Unit: s.unit,
-			Min: health.Number(float64(result.min)), Max: health.Number(float64(result.max)),
-			Mean: health.Number(float64(result.mean))}, true
+			Min: new(float64(result.min)), Max: new(float64(result.max)),
+			Mean: new(float64(result.mean))}, true
 	default:
 		return health.Statistics{}, false
 	}

@@ -9,12 +9,18 @@ import (
 	"yihe-care/internal/db"
 )
 
+const activeDutySQL = `SELECT p.duty FROM care_staff_permission p
+ JOIN users u ON u.user_id=p.admin_id AND u.role='1' AND u.account_status='active'
+ WHERE p.admin_id=?`
+
 // Duty returns the explicit assignment. An absent record has no privileges.
 func Duty(ctx context.Context, store db.RowQuerier, adminID int64) (string, error) {
+	return readDuty(ctx, store, activeDutySQL, adminID)
+}
+
+func readDuty(ctx context.Context, store db.RowQuerier, query string, adminID int64) (string, error) {
 	var duty string
-	err := store.QueryRowContext(ctx, `SELECT p.duty FROM care_staff_permission p
- JOIN users u ON u.user_id=p.admin_id AND u.role='1' AND u.account_status='active'
- WHERE p.admin_id=?`, adminID).Scan(&duty)
+	err := store.QueryRowContext(ctx, query, adminID).Scan(&duty)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -41,15 +47,7 @@ func AccountAccess(ctx context.Context, store db.RowQuerier, adminID int64) (str
 // LockDuty retains a shared lock on the actor's explicit role until the
 // business transaction commits. Concurrent duty reassignment must wait.
 func LockDuty(ctx context.Context, tx *sql.Tx, adminID int64) (string, error) {
-	var duty string
-	err := tx.QueryRowContext(ctx,
-		`SELECT p.duty FROM care_staff_permission p
- JOIN users u ON u.user_id=p.admin_id AND u.role='1' AND u.account_status='active'
- WHERE p.admin_id=? FOR SHARE`, adminID).Scan(&duty)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return duty, err
+	return readDuty(ctx, tx, activeDutySQL+" FOR SHARE", adminID)
 }
 
 // LockAuthority serializes assignments and local supervisor recovery with
@@ -72,25 +70,40 @@ func SetDuty(ctx context.Context, tx *sql.Tx, target, actor int64, duty string) 
 			return err
 		}
 		if current == "supervisor" {
-			var others int64
-			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM care_staff_permission p
- JOIN users u ON u.user_id=p.admin_id AND u.role='1' AND u.account_status='active'
- WHERE p.duty='supervisor' AND p.admin_id<>?`, target).Scan(&others)
-			if err != nil {
+			if err := RequireOtherActiveSupervisor(ctx, tx, target); err != nil {
 				return err
-			}
-			if others == 0 {
-				return ErrLastSupervisor
 			}
 		}
 	}
 	if duty == "unassigned" {
-		_, err := tx.ExecContext(ctx, "DELETE FROM care_staff_permission WHERE admin_id=?", target)
-		return err
+		return RemoveDuty(ctx, tx, target)
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO care_staff_permission(admin_id,duty,assigned_by,assigned_at)
  VALUES(?,?,?,CURRENT_TIMESTAMP(6)) AS new ON DUPLICATE KEY UPDATE
  duty=new.duty,assigned_by=new.assigned_by,assigned_at=CURRENT_TIMESTAMP(6)`, target, duty, actor)
+	return err
+}
+
+// RequireOtherActiveSupervisor is shared by duty and account lifecycle changes.
+// The caller must hold the authority singleton lock.
+func RequireOtherActiveSupervisor(ctx context.Context, tx *sql.Tx, target int64) error {
+	var exists bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM care_staff_permission p
+ JOIN users u ON u.user_id=p.admin_id AND u.role='1' AND u.account_status='active'
+ WHERE p.duty='supervisor' AND p.admin_id<>?)`, target).Scan(&exists)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrLastSupervisor
+	}
+	return nil
+}
+
+// RemoveDuty deletes an assignment after the caller validates the last-supervisor
+// invariant under the authority singleton lock.
+func RemoveDuty(ctx context.Context, tx *sql.Tx, target int64) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM care_staff_permission WHERE admin_id=?", target)
 	return err
 }
 

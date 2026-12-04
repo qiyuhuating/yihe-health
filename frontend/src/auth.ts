@@ -123,11 +123,11 @@ export function installHttpSecurity (router: { currentRoute: { value: { path: st
         ? '服务端配置有误，依赖数据库的功能不可用，请联系管理员修正后重启。'
         : '此功能需要连接数据库，正在自动连接。恢复后请重试。', grouping: true })
     }
-    if (error.response && error.response.status === 401) {
+    if (error.response?.status === 401) {
       invalidateSession()
       if (!['/sign-in', '/join-family'].includes(router.currentRoute.value.path)) router.replace?.('/sign-in')
     }
-    if (error.response && error.response.status === 403 && error.response.data && error.response.data.code === 'CSRF_REJECTED') {
+    if (error.response?.status === 403 && error.response.data?.code === 'CSRF_REJECTED') {
       invalidateSession(false)
       // Refresh the token without replaying the rejected write.
       loadSession(true).catch(() => {})

@@ -98,7 +98,8 @@ def analyze(trace, windows, layouts=None):
     result = []
     for i, w in enumerate(windows):
         tables = {}
-        for name, pages in counts[i].items():
+        for name in TABLES:
+            pages = counts[i][name]
             writes = pages.total()
             distinct = len(pages)
             expected = w['table_bytes'].get(name, 0)
@@ -110,6 +111,11 @@ def analyze(trace, windows, layouts=None):
             tables[name]['single_only_pages'] = len(clean)
             tables[name]['single_only_writes'] = sum(clean.values())
             tables[name]['single_only_repeat_writes'] = sum(n-1 for n in clean.values())
+            tables[name]['bytes_reconciled'] = totals[i][name] == expected
+            partition = dict(bulk_touched=writes-distinct-tables[name]['single_only_repeat_writes'],
+                             stable_index=0, end_only_index=0,
+                             unresolved_single=tables[name]['single_only_repeat_writes'])
+            tables[name]['repeat_partition'] = partition
             key = (w['schema'], w['phase'])
             endpoints = layouts.get(key, {})
             if 'before' in endpoints and 'after' in endpoints:
@@ -121,30 +127,42 @@ def analyze(trace, windows, layouts=None):
                 tables[name]['growth_page_writes'] = sum(growth.values())
                 tables[name]['growth_repeat_writes'] = sum(n-1 for n in growth.values())
                 unknown = 0
+                end_only = collections.defaultdict(lambda: dict(pages=0, writes=0, repeat_writes=0))
+                partition['unresolved_single'] = 0
                 for p, n in clean.items():
                     a = old['pages'].get(str(p))
                     b = new['pages'].get(str(p))
+                    end_label = None
                     if b and b['type'] == 17855 and str(b['index']) in new['indexes']:
                         end_label = new['indexes'][str(b['index'])] + (':leaf' if b.get('level', 0) == 0 else ':internal')
                         g = end_groups[end_label]
                         g['pages'] += 1
                         g['writes'] += n
                         g['repeat_writes'] += n-1
-                    if a != b or not a or a['type'] != 17855 or p*w['page_size'] >= old['bytes']:
+                    stable = (
+                        a and a == b and end_label is not None
+                        and p*w['page_size'] < old['bytes']
+                        and old['indexes'].get(str(a['index'])) == new['indexes'][str(a['index'])]
+                    )
+                    if stable:
+                        g = groups[end_label]
+                        partition['stable_index'] += n-1
+                    else:
                         unknown += n
-                        continue
-                    index = str(a['index'])
-                    if old['indexes'].get(index) != new['indexes'].get(index) or index not in old['indexes']:
-                        unknown += n
-                        continue
-                    label = old['indexes'][index] + (':leaf' if a.get('level', 0) == 0 else ':internal')
-                    g = groups[label]
+                        if end_label is None:
+                            partition['unresolved_single'] += n-1
+                            continue
+                        g = end_only[end_label]
+                        partition['end_only_index'] += n-1
                     g['pages'] += 1
                     g['writes'] += n
                     g['repeat_writes'] += n-1
                 tables[name]['stable_index_pages'] = dict(groups)
                 tables[name]['end_index_pages'] = dict(end_groups)
                 tables[name]['unclassified_single_writes'] = unknown
+                tables[name]['end_only_index_pages'] = dict(end_only)
+            if sum(partition.values()) != writes-distinct:
+                raise ValueError(f'repeat partition mismatch: {name}')
         result.append(dict(phase=w['phase'], rows=w['rows'], page_size=w['page_size'], tables=tables))
     return result
 

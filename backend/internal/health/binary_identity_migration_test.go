@@ -18,7 +18,7 @@ func TestBinaryIdentityMigrationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	samples[0].Version++
-	samples[0].Value = Number(88)
+	samples[0].Value = new(float64(88))
 	if _, err := saveProtectedFixture(ctx, p, box, samples[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestBinaryIdentityMigrationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range strings.Split(string(rollback), ";") {
+	for statement := range strings.SplitSeq(string(rollback), ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}

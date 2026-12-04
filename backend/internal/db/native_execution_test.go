@@ -28,7 +28,7 @@ func TestMySQLQueryPreservesLiteralsWithNativeRegex(t *testing.T) {
 func TestMySQLNativeDuplicateSafeInsert(t *testing.T) {
 	pool := dbtest.MySQL(t)
 	ctx := context.Background()
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if _, err := pool.ExecContext(ctx, "INSERT INTO watch_info(device_id) VALUES(?) ON DUPLICATE KEY UPDATE device_id=device_id", 987654); err != nil {
 			t.Fatalf("duplicate-safe insert %d failed: %v", i, err)
 		}

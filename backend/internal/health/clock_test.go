@@ -37,7 +37,7 @@ func TestOwnerClockConcurrentFirstUse(t *testing.T) {
 				return
 			}
 			defer tx.Rollback()
-			s := Sample{RecordID: strconv.Itoa(i), Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+			s := Sample{RecordID: strconv.Itoa(i), Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 			revision, _, err := Save(ctx, tx, Owner{OldID: 1}, s)
 			if err == nil {
 				err = tx.Commit()
@@ -79,7 +79,7 @@ func TestOwnerClockAllowsIndependentCommits(t *testing.T) {
 	p := dbtest.MySQL(t)
 	ctx := context.Background()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestOwnerRangeRollbackAndSafeCursorLimit(t *testing.T) {
 	p := dbtest.MySQL(t)
 	ctx := context.Background()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	// The final range is truncated at JavaScript's largest exact integer.
 	if _, err := p.ExecContext(ctx, "UPDATE health_clock SET revision=? WHERE id=1", maxSafeRevision-2); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestOwnerRangeRefillPreservesVersionHistory(t *testing.T) {
 	p := dbtest.MySQL(t)
 	ctx := context.Background()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	s := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)

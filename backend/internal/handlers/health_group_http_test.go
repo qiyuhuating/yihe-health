@@ -34,7 +34,7 @@ func TestHealthGroupSignedHTTPMySQL(t *testing.T) {
 		b := healthLockOrderBody("grouped")
 		s := b["samples"].([]health.Sample)
 		s[0].Version = version
-		s[0].Value = health.Number(value)
+		s[0].Value = new(value)
 		return b
 	}
 	request := func(version int64, value float64, nonce string) *http.Request {
@@ -365,9 +365,9 @@ func TestHealthGroupSignedHTTPMySQL(t *testing.T) {
 func healthGroupMetric(name string) float64 {
 	w := httptest.NewRecorder()
 	observability.Default.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
-	for _, line := range strings.Split(w.Body.String(), "\n") {
-		if strings.HasPrefix(line, name+" ") {
-			v, _ := strconv.ParseFloat(strings.TrimPrefix(line, name+" "), 64)
+	for line := range strings.SplitSeq(w.Body.String(), "\n") {
+		if after, ok := strings.CutPrefix(line, name+" "); ok {
+			v, _ := strconv.ParseFloat(after, 64)
 			return v
 		}
 	}

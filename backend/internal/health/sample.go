@@ -27,8 +27,6 @@ type Sample struct {
 	Deleted       bool              `json:"deleted,omitempty"`
 }
 
-func Number(v float64) *float64 { return &v }
-
 // InWindow uses exact payload times. Microsecond SQL indexes only select
 // candidates; instants belong to [from,to), intervals must overlap that window.
 func (s Sample) InWindow(from, to time.Time) bool {
@@ -168,7 +166,7 @@ func (s *Sample) normalizeMeasurement(unit, semantics string, value *float64) (S
 		return *s, fmt.Errorf("oxygen saturation exceeds 100 percent")
 	}
 	if value == nil {
-		s.Value = Number(v)
+		s.Value = new(v)
 	} else {
 		*value = v
 		s.Value = value

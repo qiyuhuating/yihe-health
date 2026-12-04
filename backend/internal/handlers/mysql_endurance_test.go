@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -54,9 +54,7 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 	minutes := make([]map[string]any, 0, 26)
 	stop := make(chan struct{})
 	var bg sync.WaitGroup
-	bg.Add(1)
-	go func() {
-		defer bg.Done()
+	bg.Go(func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		engine := &rules.Engine{DB: pool, Box: handler.Box, Workers: 2}
@@ -75,10 +73,8 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 				}
 			}
 		}
-	}()
-	bg.Add(1)
-	go func() {
-		defer bg.Done()
+	})
+	bg.Go(func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
@@ -103,12 +99,10 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 				t.Logf("MySQL endurance minute: %+v", point)
 			}
 		}
-	}()
+	})
 	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range workers {
+		wg.Go(func() {
 			for time.Now().Before(deadline) {
 				mu.Lock()
 				seq++
@@ -116,7 +110,7 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 				mu.Unlock()
 				now := time.Now().UTC().Format(time.RFC3339Nano)
 				samples := make([]map[string]any, 0, batch)
-				for i := 0; i < batch; i++ {
+				for i := range batch {
 					samples = append(samples, map[string]any{"recordId": fmt.Sprintf("soak-%s-%d-%d", runID, id, i), "source": "ci-synthetic", "sourceDevice": "WATCH001", "metric": "heart_rate", "unit": "count/min", "value": 72, "start": now, "end": now, "version": 1})
 				}
 				body, _ := json.Marshal(map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": samples})
@@ -156,7 +150,7 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 					time.Sleep(left)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(stop)
@@ -166,13 +160,10 @@ func TestMySQLTwentyMinuteSoak(t *testing.T) {
 	record := map[string]any{"kind": "synthetic-httptest-real-mysql-soak", "run_id": runID, "go_version": runtime.Version(), "requested_seconds": duration.Seconds(), "elapsed_seconds": elapsed, "batch_size": batch, "workers": workers, "requests": count, "acknowledged_requests": ack, "acknowledged_samples": ack * batch, "request_errors": requestErrors, "rule_errors": ruleErrors, "http_statuses": statuses, "per_minute": minutes, "limitations": []string{"real isolated MySQL but single httptest HTTP handler", "not real devices or external notification delivery", "no automatic retry of uncertain writes"}}
 	ordered := append([]float64(nil), latencies...)
 	mu.Unlock()
-	sort.Float64s(ordered)
+	slices.Sort(ordered)
 	if len(ordered) > 0 {
 		percentile := func(p int) float64 {
-			i := (len(ordered)*p+99)/100 - 1
-			if i < 0 {
-				i = 0
-			}
+			i := max((len(ordered)*p+99)/100-1, 0)
 			if i >= len(ordered) {
 				i = len(ordered) - 1
 			}

@@ -14,7 +14,7 @@ const (
 	batchLatest
 )
 
-const batchLookupPrefix = `SELECT LOWER(HEX(sample_id)),version,revision,CASE WHEN version >= `
+const batchLookupPrefix = `SELECT sample_id,version,revision,CASE WHEN version >= `
 const batchLookupSuffix = ` THEN payload ELSE NULL END,` + SampleCipherSQL + ` FROM health_sample WHERE sample_id IN `
 const batchUpsertPrefix = `INSERT INTO health_sample(sample_id,old_id,device_id,epoch,version,revision,payload,payload_cipher,source,source_device,metric,semantics,sample_start,sample_end,deleted) VALUES `
 const batchUpsertSuffix = `
@@ -35,7 +35,7 @@ func buildBatchSQL(kind batchSQLKind, rows int) string {
 		out.Grow(len(batchLookupPrefix) + len(batchLookupSuffix) + rows*6 + 4)
 		out.WriteString(batchLookupPrefix + "?" + batchLookupSuffix)
 		out.WriteByte('(')
-		for i := 0; i < rows; i++ {
+		for i := range rows {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -72,12 +72,12 @@ func batchSQL(kind batchSQLKind, rows int) string {
 func buildValueRows(rows, columns int) string {
 	var out strings.Builder
 	out.Grow(rows * (columns*6 + 3))
-	for i := 0; i < rows; i++ {
+	for i := range rows {
 		if i > 0 {
 			out.WriteByte(',')
 		}
 		out.WriteByte('(')
-		for j := 0; j < columns; j++ {
+		for j := range columns {
 			if j > 0 {
 				out.WriteByte(',')
 			}

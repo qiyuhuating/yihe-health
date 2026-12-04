@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,15 +75,7 @@ func TestGuardianContactProtectedMySQL(t *testing.T) {
 
 func guardianContactFixture(t *testing.T) (*Handler, session.Principal, map[string]any) {
 	t.Helper()
-	pool := testDatabase(t)
-	h := testHandler(t, pool)
-	var err error
-	h.Box, err = securestore.NewKeyring("A", map[string]string{"A": residentTestKey("G")}, residentTestKey("C"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedCareAdminDuty(t, pool, 11, "supervisor")
-	admin := session.Principal{Role: auth.RoleAdmin, ID: 11}
+	h, admin := protectedSupervisorFixture(t, "G")
 	body := map[string]any{"customerName": "synthetic guardian", "customerAge": "40", "customerSex": "女",
 		"customerPhone": "13800000001", "customerAddress": "synthetic address"}
 	if out := api(t, withHealthPrincipal(h, admin, h.createGuardian), body); out["returnCode"] != "1111" {
@@ -155,9 +148,7 @@ func TestGuardianContactRotationMySQL(t *testing.T) {
 	retired, _ := securestore.NewKeyring("B", map[string]string{"B": residentTestKey("H")}, residentTestKey("C"))
 	h.Box = current
 	second := map[string]any{}
-	for key, value := range body {
-		second[key] = value
-	}
+	maps.Copy(second, body)
 	second["customerName"] = "synthetic second"
 	if out := api(t, withHealthPrincipal(h, admin, h.createGuardian), second); out["returnCode"] != "1111" {
 		t.Fatal("new active key could not coexist with the old reader")

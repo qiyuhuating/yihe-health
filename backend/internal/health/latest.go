@@ -263,6 +263,7 @@ func refreshLatest(ctx context.Context, tx *sql.Tx, o Owner, input []preparedSam
 	// Resolve all winners under the same owner lock, then write only changed
 	// projections. Multiple series share one upsert and one delete statement.
 	upserts := make([]any, 0, len(keys)*8)
+	var sampleKeys [][32]byte
 	deletes := []any{o.OldID}
 	for i, index := range indices {
 		prior, found := priors[keys[i]]
@@ -278,11 +279,13 @@ func refreshLatest(ctx context.Context, tx *sql.Tx, o Owner, input []preparedSam
 			continue
 		}
 		rec := change.winner
-		sampleKey, err := hex.DecodeString(rec.SampleID)
-		if err != nil {
-			return err
+		// Keep SQL key slices in one batch-owned backing array rather than
+		// forcing the entire per-series change value to escape.
+		if sampleKeys == nil {
+			sampleKeys = make([][32]byte, len(keys))
 		}
-		upserts = append(upserts, o.OldID, keys[i][:], sampleKey, rec.DeviceID, rec.Epoch, rec.Revision, change.payload.jsonArgument(), change.payload.Cipher)
+		sampleKeys[i] = change.sampleKey
+		upserts = append(upserts, o.OldID, keys[i][:], sampleKeys[i][:], rec.DeviceID, rec.Epoch, rec.Revision, change.payload.jsonArgument(), change.payload.Cipher)
 	}
 	if len(deletes) > 1 {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM health_sample_latest WHERE old_id=? AND series_key IN ("+
@@ -297,9 +300,10 @@ func refreshLatest(ctx context.Context, tx *sql.Tx, o Owner, input []preparedSam
 }
 
 type latestChange struct {
-	winner  *Record
-	payload ProjectionPayload
-	changed bool
+	sampleKey [32]byte
+	winner    *Record
+	payload   ProjectionPayload
+	changed   bool
 }
 
 func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *preparedSample, key [32]byte, previous latestPrior, found bool, box *securestore.Box) (latestChange, error) {
@@ -317,7 +321,8 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 	if found && old.Cipher != nil && box != nil && !s.Deleted {
 		var previousSample Sample
 		if json.Unmarshal(oldPayload, &previousSample) == nil && !previousSample.Deleted &&
-			latestKey(previousSample) == key && safeSampleTime(s.Start) &&
+			previousSample.Source == s.Source && previousSample.SourceDevice == s.SourceDevice &&
+			previousSample.Metric == s.Metric && previousSample.Semantics == s.Semantics && safeSampleTime(s.Start) &&
 			(s.Start.After(previousSample.Start) || (s.Start.Equal(previousSample.Start) && item.revision > prior.Revision)) {
 			var stored ProjectionPayload
 			var err error
@@ -329,7 +334,7 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 			if err != nil {
 				return latestChange{}, err
 			}
-			return latestChange{winner: &Record{SampleID: item.id, OldID: oldID, DeviceID: owner.DeviceID,
+			return latestChange{sampleKey: item.key, winner: &Record{SampleID: item.id, OldID: oldID, DeviceID: owner.DeviceID,
 				Epoch: owner.Epoch, Revision: item.revision, Sample: s}, payload: stored, changed: true}, nil
 		}
 	}
@@ -338,7 +343,7 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 	// maximum indexed microsecond is transferred, including all ties for
 	// the exact nanosecond/revision comparison below.
 	filter, filterArgs := exactSeriesFilter(ctx, s)
-	query := "SELECT LOWER(HEX(sample_id)),device_id,epoch,revision,payload," + SampleCipherSQL + " FROM health_sample WHERE old_id=? AND sample_start=(" +
+	query := "SELECT sample_id,device_id,epoch,revision,payload," + SampleCipherSQL + " FROM health_sample WHERE old_id=? AND sample_start=(" +
 		"SELECT sample_start FROM health_sample WHERE old_id=? AND " + filter +
 		" AND NOT deleted ORDER BY sample_start DESC LIMIT 1) AND " + filter + " AND NOT deleted ORDER BY revision DESC,sample_id DESC"
 	args := append([]any{oldID, oldID}, filterArgs...)
@@ -348,13 +353,21 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 		return latestChange{}, err
 	}
 	var winner *Record
+	var winnerKey [32]byte
 	var winnerPayload []byte
 	for rows.Next() {
 		rec := Record{OldID: oldID}
 		var stored ProjectionPayload
-		if err = rows.Scan(&rec.SampleID, &rec.DeviceID, &rec.Epoch, &rec.Revision, &stored.JSON, &stored.Cipher); err != nil {
+		var rawKey sql.RawBytes
+		if err = rows.Scan(&rawKey, &rec.DeviceID, &rec.Epoch, &rec.Revision, &stored.JSON, &stored.Cipher); err != nil {
 			break
 		}
+		if len(rawKey) != 32 {
+			err = errors.New("invalid latest sample identity width")
+			break
+		}
+		sampleKey := [32]byte(rawKey)
+		rec.SampleID = hex.EncodeToString(sampleKey[:])
 		var payload []byte
 		payload, err = stored.OpenSample(box, rec.SampleID, oldID, rec.Revision)
 		if err != nil {
@@ -366,6 +379,7 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 		if winner == nil || rec.Sample.Start.After(winner.Sample.Start) || (rec.Sample.Start.Equal(winner.Sample.Start) && rec.Revision > winner.Revision) {
 			copyRec := rec
 			winner = &copyRec
+			winnerKey = sampleKey
 			winnerPayload = payload
 		}
 	}
@@ -404,5 +418,5 @@ func refreshLatestSeries(ctx context.Context, tx *sql.Tx, owner Owner, item *pre
 	if err != nil {
 		return latestChange{}, err
 	}
-	return latestChange{winner: winner, payload: stored, changed: true}, nil
+	return latestChange{sampleKey: winnerKey, winner: winner, payload: stored, changed: true}, nil
 }

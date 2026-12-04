@@ -16,12 +16,12 @@ func TestLatestSnapshotTracksOutOfOrderAndTombstones(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	older := Sample{RecordID: "older", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(65), Start: now, End: now, Version: 1}
+	older := Sample{RecordID: "older", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(65)), Start: now, End: now, Version: 1}
 	newer := older
 	newer.RecordID = "newer"
 	newer.Start = now.Add(time.Minute)
 	newer.End = newer.Start
-	newer.Value = Number(75)
+	newer.Value = new(float64(75))
 	save := func(samples ...Sample) {
 		t.Helper()
 		tx, err := database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -91,7 +91,7 @@ func TestLatestRefreshMultipleSeriesInOneBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	sample := Sample{RecordID: "first", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(65), Start: now, End: now, Version: 1}
+	sample := Sample{RecordID: "first", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(65)), Start: now, End: now, Version: 1}
 	other := sample
 	other.SourceDevice = "B"
 	save := func(samples ...Sample) {
@@ -131,7 +131,7 @@ func TestStatisticsCommittedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	sample := Sample{RecordID: "snapshot", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: Number(65), Start: now, End: now, Version: 1}
+	sample := Sample{RecordID: "snapshot", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: new(float64(65)), Start: now, End: now, Version: 1}
 	save := func(s Sample) {
 		t.Helper()
 		tx, err := database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -156,7 +156,7 @@ func TestStatisticsCommittedSnapshot(t *testing.T) {
 	if err != nil || revision <= 0 {
 		t.Fatalf("revision=%d: %v", revision, err)
 	}
-	sample.Version, sample.Value = 2, Number(83)
+	sample.Version, sample.Value = 2, new(float64(83))
 	save(sample)
 	query := StatisticsQuery{Source: "watch", SourceDevice: "A", Metric: "heart_rate", Semantics: "instant", From: now.Add(-time.Second), To: now.Add(time.Second)}
 	samples, _, _, _, err := LoadStatisticsSamples(ctx, snapshot, 1, query, nil, true)
@@ -185,10 +185,10 @@ func TestLatestColdAndWarmAgreeOnSubMicrosecondTies(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
-	later := Sample{RecordID: "later", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(75), Start: at.Add(900 * time.Nanosecond), Version: 1}
+	later := Sample{RecordID: "later", Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(75)), Start: at.Add(900 * time.Nanosecond), Version: 1}
 	later.End = later.Start
 	earlier := later
-	earlier.RecordID, earlier.Value = "earlier", Number(65)
+	earlier.RecordID, earlier.Value = "earlier", new(float64(65))
 	earlier.Start = at.Add(100 * time.Nanosecond)
 	earlier.End = earlier.Start
 	save := func(samples ...Sample) {
@@ -216,7 +216,7 @@ func TestLatestColdAndWarmAgreeOnSubMicrosecondTies(t *testing.T) {
 	save(later, earlier)
 	assertLatest("later")
 	earlier.Version++
-	earlier.Value = Number(66)
+	earlier.Value = new(float64(66))
 	save(earlier)
 	assertLatest("later")
 	if _, err := database.ExecContext(ctx, "DELETE FROM health_sample_latest WHERE old_id=1"); err != nil {

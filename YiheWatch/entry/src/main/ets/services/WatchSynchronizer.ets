@@ -20,10 +20,10 @@ export interface SyncResult {
 // The UI and automatic scheduler use this same transaction boundary. No
 // background extension opens a second Preferences writer.
 export class WatchSynchronizer {
-  private store: WatchStore;
-  private api: WatchApi;
-  private sensors: HealthSensors;
-  private context: common.UIAbilityContext;
+  private readonly store: WatchStore;
+  private readonly api: WatchApi;
+  private readonly sensors: HealthSensors;
+  private readonly context: common.UIAbilityContext;
   private sampling: NativeSampling = new NativeSampling();
   private owner: Binding | undefined = undefined;
   private generation: number = 0;
@@ -66,7 +66,7 @@ export class WatchSynchronizer {
   private transient(error: DeviceRequestError): boolean { return error.code === 'NETWORK_ERROR' || error.status >= 500; }
   private deferNetwork(error: DeviceRequestError): void {
     this.failures = Math.min(this.failures + 1, 6);
-    const delay = Math.min(5000 * Math.pow(2, this.failures - 1), 300000);
+    const delay = Math.min(5000 * 2 ** (this.failures - 1), 300000);
     // Spread explicitly rejected uploads across the retry window.
     const jitter = error.code === 'HEALTH_WRITE_BUSY' ? Math.floor(Math.random() * Math.min(delay / 4, 300000 - delay)) : 0;
     this.retryAt = this.now() + delay + jitter;

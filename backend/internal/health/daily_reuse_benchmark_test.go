@@ -32,7 +32,7 @@ func BenchmarkDailyProtectedSQL(b *testing.B) {
 		for i := range samples {
 			n := group*len(samples) + i
 			ts := at.Add(time.Duration(n) * time.Second)
-			samples[i] = Sample{RecordID: fmt.Sprintf("daily-%04d", n), Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: Number(float64(60 + n%31)), Start: ts, End: ts, Version: 1}
+			samples[i] = Sample{RecordID: fmt.Sprintf("daily-%04d", n), Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: new(float64(60 + n%31)), Start: ts, End: ts, Version: 1}
 		}
 		batch, err := PrepareBatch(samples)
 		if err != nil {

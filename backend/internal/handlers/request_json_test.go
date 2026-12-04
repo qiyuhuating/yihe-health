@@ -53,7 +53,7 @@ func TestJSONParserPolicyCharacterization(t *testing.T) {
 			check(`{}` + strings.Repeat(" ", parser.limit-1))
 			check(strings.Repeat(" ", parser.limit+1))
 			rng := rand.New(rand.NewSource(50))
-			for i := 0; i < 1000; i++ {
+			for i := range 1000 {
 				value := make([]byte, rng.Intn(128))
 				rng.Read(value)
 				if i%2 == 0 {

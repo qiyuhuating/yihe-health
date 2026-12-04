@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"runtime"
 	"strings"
 	"sync"
@@ -60,9 +61,7 @@ func TestHighCardinalityHardCaps256Clients(t *testing.T) {
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range 256 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				i := next.Add(1)
 				if i > 100000 {
@@ -76,7 +75,7 @@ func TestHighCardinalityHardCaps256Clients(t *testing.T) {
 				}
 				l.Allow(r)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	var keys, slots int
@@ -124,7 +123,7 @@ func TestSlotBudgetAndQuotaCannotBeResetByEviction(t *testing.T) {
 	var other string
 	for i := 2; i < 1000; i++ {
 		candidate := fmt.Sprintf("192.0.%d.%d", i>>8, i&255)
-		if l.shard(candidate) == l.shard("192.0.2.1") {
+		if l.shard(netip.MustParseAddr(candidate)) == l.shard(netip.MustParseAddr("192.0.2.1")) {
 			other = candidate
 			break
 		}
@@ -144,7 +143,7 @@ func TestNATHardwareQuotaAndProxyForgery(t *testing.T) {
 	t.Cleanup(l.Close)
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/device/report", nil)
 	r.RemoteAddr = "192.0.2.77:42"
-	for i := 0; i < 1800; i++ {
+	for i := range 1800 {
 		if !l.Allow(r) {
 			t.Fatalf("NAT quota denied at %d", i)
 		}

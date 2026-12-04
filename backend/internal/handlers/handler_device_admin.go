@@ -127,7 +127,7 @@ func toIntRanged(s string, min, max int) int {
 
 // genBindCode 生成唯一 6 位绑定码（最多重试 30 次）。
 func (h *Handler) genBindCode(ctx context.Context, q dbstore.RowQuerier) (string, error) {
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		c, err := securecode.Generate(6)
 		if err != nil {
 			return "", err

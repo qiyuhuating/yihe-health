@@ -35,12 +35,6 @@ func LockDeviceID(ctx context.Context, tx *sql.Tx, deviceID int64) error {
 	return tx.QueryRowContext(ctx, "SELECT device_id FROM device WHERE device_id=? FOR UPDATE", deviceID).Scan(&id)
 }
 
-// LockedDeviceRow selects the current credential and binding state under a row lock.
-// The caller locks the resident first and retains the transaction until binding completes.
-func LockedDeviceRow(ctx context.Context, tx *sql.Tx, deviceID int64) *sql.Row {
-	return tx.QueryRowContext(ctx, `SELECT `+deviceRecordColumns+` FROM device WHERE device_id=? FOR UPDATE`, deviceID)
-}
-
 // CompleteBinding updates only the locked device and its resident references.
 // The caller owns the transaction and must commit it after all validations succeed.
 func CompleteBinding(ctx context.Context, tx *sql.Tx, binding Binding) error {

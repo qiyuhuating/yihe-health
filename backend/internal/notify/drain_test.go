@@ -19,7 +19,7 @@ func TestWorkerDrainsReadyBacklogWithoutOneSecondPerMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		if err = EnqueueChannels(ctx, tx, nil, "announcement", "burst", int64(i+1), "", []string{"in_app"}); err != nil {
 			t.Fatal(err)
 		}

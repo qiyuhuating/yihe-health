@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"os"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 	"yihe-care/internal/db/dbtest"
@@ -246,7 +246,7 @@ func TestCommandMaintenanceCommitAB(t *testing.T) {
 			bytes += after - before
 			checkMaintenanceRows(t, h)
 		}
-		sort.Float64s(times)
+		slices.Sort(times)
 		var total float64
 		for _, v := range times {
 			total += v

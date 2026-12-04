@@ -47,7 +47,7 @@ func TestHealthBacklogCommitGrouping(t *testing.T) {
 			number := fmt.Sprintf("WATCH%03d", id)
 			samples := make([]health.Sample, samplesPerUpload)
 			for k := range samples {
-				samples[k] = health.Sample{RecordID: fmt.Sprintf("group-%d-%d", id, k), Source: "synthetic", SourceDevice: number, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: version}
+				samples[k] = health.Sample{RecordID: fmt.Sprintf("group-%d-%d", id, k), Source: "synthetic", SourceDevice: number, Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: version}
 			}
 			batch, err := health.PrepareDeviceBatch(number, samples)
 			if err != nil {

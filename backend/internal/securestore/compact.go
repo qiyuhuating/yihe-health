@@ -33,6 +33,13 @@ func (b *Box) CompactOverhead() int {
 // caller owns dst and must keep its backing storage immutable until I/O ends.
 // The plaintext must not alias dst. Each envelope uses its own random nonce.
 func (b *Box) AppendCompactBytes(dst, text []byte, scope string) ([]byte, error) {
+	return b.AppendCompactBytesAAD(dst, text, []byte(scope))
+}
+
+// AppendCompactBytesAAD accepts caller-private AAD with reusable capacity.
+// Its existing prefix is preserved; spare capacity may hold the domain suffix.
+// AAD, plaintext and dst must not alias. The wire format is unchanged.
+func (b *Box) AppendCompactBytesAAD(dst, text, scope []byte) ([]byte, error) {
 	if b == nil {
 		return nil, errors.New("encryption key is not configured")
 	}
@@ -48,7 +55,9 @@ func (b *Box) AppendCompactBytes(dst, text []byte, scope string) ([]byte, error)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return b.aead.Seal(dst, nonce, text, []byte(compactScope(scope, id))), nil
+	scope = append(scope, "\x00compact-v1\x00"...)
+	scope = append(scope, id...)
+	return b.aead.Seal(dst, nonce, text, scope), nil
 }
 
 func compactHeader(text string) (id, body string, err error) {

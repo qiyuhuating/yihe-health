@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +48,9 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 	authMix := os.Getenv("MIXED_SOS_AUTH") == "1"
 	fixed := os.Getenv("MIXED_FIXED_ARRIVALS") == "1"
 	feedback := os.Getenv("MIXED_COMMIT_FEEDBACK") == "1"
+	if os.Getenv("MIXED_START_FEEDBACK") != "" || os.Getenv("MIXED_TX_LIMIT") != "" {
+		t.Fatal("transaction-start experiment retired; use historical commit 67bf079")
+	}
 	if feedback && !fixed {
 		t.Fatal("feedback comparison requires fixed arrivals")
 	}
@@ -55,9 +58,14 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatal("fixed arrivals require mixed auth")
 	}
 	physical := mixedPhysicalEnabled(t, fixed)
-	existingUpdate := os.Getenv("MIXED_EXISTING_UPDATE") == "1"
-	if existingUpdate && (!fixed || !physical) {
-		t.Fatal("existing update experiment requires fixed physical accounting")
+	if os.Getenv("MIXED_EXISTING_UPDATE") == "1" || os.Getenv("MIXED_PAGE_LOCALITY") == "primary" {
+		t.Fatal("write layout experiment retired; use historical commit 67bf079")
+	}
+	if v := os.Getenv("MIXED_EXISTING_UPDATE"); v != "" && v != "0" {
+		t.Fatal("invalid retired MIXED_EXISTING_UPDATE setting")
+	}
+	if v := os.Getenv("MIXED_PAGE_LOCALITY"); v != "" && v != "input" {
+		t.Fatal("invalid retired MIXED_PAGE_LOCALITY setting")
 	}
 	burst := os.Getenv("MIXED_GROUP_BURSTS") == "1"
 	if burst && (!fixed || (!physical && os.Getenv("MIXED_PS_FILE_MODE") != "1")) {
@@ -76,10 +84,6 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			t.Fatal("compact comparison requires fixed arrivals and text/binary/packed/slab arm")
 		}
 		mustExec(t, pool, "ALTER TABLE health_change MODIFY payload_cipher MEDIUMBLOB NULL")
-	}
-	locality := os.Getenv("MIXED_PAGE_LOCALITY")
-	if locality != "" && (locality != "input" && locality != "primary" || !physical || compactMode != "slab") {
-		t.Fatal("page locality requires slab physical accounting")
 	}
 	seriesMode := os.Getenv("MIXED_SERIES_INDEX")
 	if seriesMode != "" {
@@ -118,13 +122,6 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		h.healthWrites.limit = n
 		h.healthWrites.urgentLimit = min(n, healthWriteUrgentConcurrency)
-	}
-	if raw := os.Getenv("MIXED_TX_LIMIT"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > healthWriteConcurrency || !fixed || !physical {
-			t.Fatal("invalid MIXED_TX_LIMIT")
-		}
-		h.healthWrites.transactionLimit = n
 	}
 	warmLatest := os.Getenv("MIXED_SOS_WARM_LATEST") == "1"
 	latestRef := os.Getenv("MIXED_LATEST_REFERENCE") == "1"
@@ -176,16 +173,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			if seriesMode == "hybrid" {
 				ctx = health.WithExperimentalHybridSeriesIndex(ctx)
 			}
-			if locality == "primary" {
-				ctx = health.WithExperimentalPageLocality(ctx)
-			}
 			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
-	if existingUpdate {
-		next := app
-		app = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(health.WithExperimentalExistingUpdate(r.Context())))
 		})
 	}
 	var phaseMu sync.Mutex
@@ -473,7 +461,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 						}
 					}
 					for i := range samples {
-						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: source, SourceDevice: sourceDevice, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
+						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: source, SourceDevice: sourceDevice, Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: int64(v)}
 					}
 					_, status, err := send("/batch", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "samples": samples})
 					ms := float64(time.Since(scheduled)) / float64(time.Millisecond)
@@ -495,7 +483,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 					period, count = 3*healthPeriod, healthOffers/3
 					run = func(v int, scheduled time.Time) {
 						var pair sync.WaitGroup
-						for i := 0; i < 3; i++ {
+						for i := range 3 {
 							version := (v-1)*3 + i + 1
 							pair.Go(func() { runUpload(version, scheduled) })
 							if i < 2 {
@@ -552,7 +540,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 					}
 					samples := make([]health.Sample, batchSize)
 					for i := range samples {
-						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: "synthetic", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(v)}
+						samples[i] = health.Sample{RecordID: fmt.Sprintf("mixed-%d-%d", w, i), Source: "synthetic", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: int64(v)}
 					}
 					ms, status, err := send("/batch", map[string]any{"deviceNo": device, "secret": testSecret, "bindingVersion": 1, "samples": samples})
 					if err != nil {
@@ -578,7 +566,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 			emergency.Add(1)
 			go func(w int) {
 				defer emergency.Done()
-				for i := 0; i < requests/2; i++ {
+				for i := range requests / 2 {
 					ms, status, err := send("/sos", map[string]any{"deviceNo": fmt.Sprintf("WATCH%03d", w), "secret": testSecret, "bindingVersion": 1, "requestId": fmt.Sprintf("mixed-sos-%d-%d", w, i)})
 					if err != nil || status != 200 {
 						fail(fmt.Errorf("SOS status=%d: %v", status, err))
@@ -651,7 +639,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		t.Fatalf("durable changes=%d ack=%d err=%v", changes, len(healthMS)*batchSize, err)
 	}
 	stats := func(v []float64) map[string]float64 {
-		sort.Float64s(v)
+		slices.Sort(v)
 		p := func(n int) float64 { return v[(len(v)*n+99)/100-1] }
 		return map[string]float64{"p50_ms": p(50), "p95_ms": p(95), "p99_ms": p(99), "max_ms": v[len(v)-1]}
 	}
@@ -696,9 +684,7 @@ func TestMixedSOSLatencyAB(t *testing.T) {
 		}
 		t.Logf("MIXED_COMPACT_HISTORY arm=%s bytes=%d rows=%d binary=%d", compactMode, size, count, binaryCount)
 	}
-	if existingUpdate && len(phases["health.health_current_update"]) == 0 {
-		t.Fatal("existing update experiment did not execute")
-	}
+
 	if len(phases) > 0 {
 		stageStats := make(map[string]any, len(phases))
 		for k, v := range phases {

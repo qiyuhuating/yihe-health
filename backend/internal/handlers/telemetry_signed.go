@@ -138,7 +138,7 @@ func cleanupExpiredSignedDeviceNonces(
 	exec func(context.Context, string, ...any) (sql.Result, error),
 ) error {
 	const batchSize = 5000
-	for batch := 0; batch < 4; batch++ {
+	for range 4 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

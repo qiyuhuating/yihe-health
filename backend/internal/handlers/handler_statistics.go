@@ -40,73 +40,31 @@ func (h *Handler) healthStatistics(w http.ResponseWriter, r *http.Request) {
 	if h.healthCache != nil && p.Role == auth.RoleFamily {
 		scopedRevision = &revision
 	}
-	tx, ok := beginScopedResidentReadOn(w, r, pool, oldID, carepolicy.ReadHealthData, sql.LevelRepeatableRead, scopedRevision)
+	tx, ok := beginScopedResidentReadFor(w, r, p, pool, oldID, carepolicy.ReadHealthData, sql.LevelRepeatableRead, scopedRevision)
 	if !ok {
 		return
 	}
 	defer tx.Rollback()
 	// Authorization always runs before reading the cache. The committed clock
-	// also detects corrections and deletes written by another server instance.
-	var key [32]byte
-	cacheable := false
-	var seriesKey coreKey
-	var from, to int64
-	var eligible bool
-	if h.healthCache != nil {
-		req.OldID = oldID
-		b, err := json.Marshal(req) // Keep reporting offsets for daily totals.
-		if err == nil && scopedRevision == nil {
-			revision, err = health.StatisticsRevision(r.Context(), tx, oldID)
+	// detects corrections and deletes written by another server instance.
+	req.OldID = oldID
+	lookup := h.lookupStatisticsCache(r.Context(), tx, req, revision, scopedRevision != nil)
+	if lookup.metric != "" {
+		if internalError(w, tx.Commit()) {
+			return
 		}
-		if err == nil && revision > 0 {
-			cacheable = true
-			key = sha256.Sum256(b)
-			if cached, hit := h.healthCache.get(key, revision, time.Now()); hit {
-				if internalError(w, tx.Commit()) {
-					return
-				}
-				observability.Default.Add("yihe_health_cache_hits_total", 1)
-				response.OK(w, map[string]any{"statistics": cached, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
-				return
-			}
-			observability.Default.Add("yihe_health_cache_misses_total", 1)
-			if h.healthCache.core != nil {
-				seriesKey, from, to, eligible = coreWindow(req)
-				if eligible {
-					if cached, hit := h.healthCache.core.get(seriesKey, revision, from, to, time.Now()); hit {
-						if internalError(w, tx.Commit()) {
-							return
-						}
-						observability.Default.Add("yihe_health_core_hits_total", 1)
-						response.OK(w, map[string]any{"statistics": cached, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
-						return
-					}
-					if previous := h.healthCache.core.stale(seriesKey, revision, from, to, time.Now()); previous != nil {
-						next := h.refreshCoreProjection(r.Context(), tx, previous, revision)
-						if next != nil {
-							if result, ok := coreQuery(next, from, to); ok {
-								if internalError(w, tx.Commit()) {
-									return
-								}
-								h.healthCache.core.put(next)
-								observability.Default.Add("yihe_health_core_incremental_hits_total", 1)
-								response.OK(w, map[string]any{"statistics": result, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
-								return
-							}
-						}
-					}
-				}
-			}
-		} else if err != nil {
-			// A cache validation failure must never serve an unverified hit.
-			observability.Default.Add("yihe_health_cache_validation_errors_total", 1)
+		if lookup.next != nil {
+			h.healthCache.core.put(lookup.next)
 		}
+		observability.Default.Add(lookup.metric, 1)
+		writeStatistics(w, req, lookup.result)
+		return
 	}
 	observability.Default.Add("yihe_health_statistics_db_loads_total", 1)
 	samples, ids, candidates, projectionEligible, err := health.LoadStatisticsSamples(r.Context(), tx, oldID, health.StatisticsQuery{
 		Source: req.Source, SourceDevice: req.SourceDevice, Metric: req.Metric,
 		Semantics: req.Semantics, From: req.From, To: req.To,
-	}, h.Box, eligible)
+	}, h.Box, lookup.eligible)
 	if internalError(w, err) {
 		return
 	}
@@ -122,21 +80,96 @@ func (h *Handler) healthStatistics(w http.ResponseWriter, r *http.Request) {
 		conflict409(w, err.Error())
 		return
 	}
-	if cacheable {
+	var result any = out
+	if lookup.cacheable {
 		// The clock and samples came from the same repeatable-read view.
 		// New requests still validate the current committed revision; a
 		// concurrent commit cannot cause this snapshot to be mislabeled.
-		if eligible && projectionEligible {
-			if series := makeCoreSeries(seriesKey, revision, from, to, samples, ids, candidates, time.Now()); series != nil {
+		if lookup.eligible && projectionEligible {
+			if series := makeCoreSeries(lookup.seriesKey, lookup.revision, lookup.from, lookup.to, samples, ids, candidates, time.Now()); series != nil {
 				h.healthCache.core.put(series)
 			}
 		}
 		b, err := json.Marshal(out)
 		if err == nil {
-			h.healthCache.put(key, revision, b, time.Now())
+			h.healthCache.put(lookup.key, lookup.revision, b, time.Now())
+			result = json.RawMessage(b)
 		}
 	}
-	response.OK(w, map[string]any{"statistics": out, "source": req.Source, "sourceDevice": req.SourceDevice, "metric": req.Metric, "semantics": req.Semantics})
+	writeStatistics(w, req, result)
+}
+
+type statisticsLookup struct {
+	key                 [32]byte
+	revision            int64
+	cacheable, eligible bool
+	seriesKey           coreKey
+	from, to            int64
+	result              any
+	metric              string
+	next                *coreSeries
+}
+
+func (h *Handler) lookupStatisticsCache(ctx context.Context, tx *sql.Tx, req healthStatisticsRequest, revision int64, scoped bool) (lookup statisticsLookup) {
+	cache := h.healthCache
+	if cache == nil {
+		return
+	}
+	b, err := json.Marshal(req) // Keep reporting offsets for daily totals.
+	if err == nil && !scoped {
+		revision, err = health.StatisticsRevision(ctx, tx, req.OldID)
+	}
+	if err != nil {
+		observability.Default.Add("yihe_health_cache_validation_errors_total", 1)
+		return
+	}
+	if revision <= 0 {
+		return
+	}
+	lookup.revision, lookup.cacheable = revision, true
+	lookup.key = sha256.Sum256(b)
+	now := time.Now()
+	if cached, hit := cache.get(lookup.key, revision, now); hit {
+		lookup.result, lookup.metric = cached, "yihe_health_cache_hits_total"
+		return
+	}
+	observability.Default.Add("yihe_health_cache_misses_total", 1)
+	if cache.core == nil {
+		return
+	}
+	lookup.seriesKey, lookup.from, lookup.to, lookup.eligible = coreWindow(req)
+	if !lookup.eligible {
+		return
+	}
+	if cached, hit := cache.core.get(lookup.seriesKey, revision, lookup.from, lookup.to, time.Now()); hit {
+		lookup.result, lookup.metric = cached, "yihe_health_core_hits_total"
+		return
+	}
+	if previous := cache.core.stale(lookup.seriesKey, revision, lookup.from, lookup.to, time.Now()); previous != nil {
+		if next := h.refreshCoreProjection(ctx, tx, previous, revision); next != nil {
+			if result, ok := coreQuery(next, lookup.from, lookup.to); ok {
+				lookup.result, lookup.metric, lookup.next = result, "yihe_health_core_incremental_hits_total", next
+			}
+		}
+	}
+	return
+}
+
+// Field order matches the previous sorted map envelope.
+type statisticsResponse struct {
+	Metric       string `json:"metric"`
+	ReturnCode   string `json:"returnCode"`
+	Semantics    string `json:"semantics"`
+	Source       string `json:"source"`
+	SourceDevice string `json:"sourceDevice"`
+	Statistics   any    `json:"statistics"`
+}
+
+func writeStatistics(w http.ResponseWriter, req healthStatisticsRequest, result any) {
+	response.WriteStruct(w, http.StatusOK, statisticsResponse{
+		Metric: req.Metric, ReturnCode: response.CodeOK, Semantics: req.Semantics,
+		Source: req.Source, SourceDevice: req.SourceDevice, Statistics: result,
+	})
 }
 
 // Refresh only a complete committed change range within the same read view

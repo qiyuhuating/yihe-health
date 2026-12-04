@@ -71,7 +71,7 @@ func Join(ctx context.Context, store *db.Database, box *securestore.Box, input R
 	if err != nil {
 		return Result{}, "", err
 	}
-	dup, err := inviterepo.PhoneRegistered(ctx, tx, input.Phone, lookup)
+	dup, err := userphone.Registered(ctx, tx, input.Phone, lookup, nil)
 	if err != nil {
 		return Result{}, "", err
 	}

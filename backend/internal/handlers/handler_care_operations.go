@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"time"
-	"yihe-care/internal/config"
 
 	"yihe-care/internal/care"
 	"yihe-care/internal/carepolicy"
@@ -18,7 +17,11 @@ import (
 // beginCareRead serializes sensitive reads with changes to the actor's
 // explicit duty and administrator role. The caller must commit before replying.
 func (h *Handler) beginCareRead(w http.ResponseWriter, r *http.Request, actor int64, action carepolicy.Action) (*sql.Tx, carepolicy.Duty, bool) {
-	tx, duty, err := careworkflow.BeginAuthorized(r.Context(), h.DB, actor, action)
+	return beginCareAuthorized(w, r, h.DB.DB, actor, action, sql.LevelReadCommitted)
+}
+
+func beginCareAuthorized(w http.ResponseWriter, r *http.Request, pool *sql.DB, actor int64, action carepolicy.Action, isolation sql.IsolationLevel) (*sql.Tx, carepolicy.Duty, bool) {
+	tx, duty, err := careworkflow.BeginAuthorizedWithIsolation(r.Context(), pool, actor, action, isolation)
 	if errors.Is(err, careworkflow.ErrCapabilityDenied) {
 		response.JSON(w, http.StatusForbidden, map[string]any{"code": "ACCESS_DENIED", "message": "岗位无此操作权限"})
 		return nil, "", false
@@ -29,18 +32,9 @@ func (h *Handler) beginCareRead(w http.ResponseWriter, r *http.Request, actor in
 	return tx, duty, true
 }
 
-// A missing assignment has no privileges.
-func (h *Handler) careDuty(w http.ResponseWriter, r *http.Request, actor int64) (string, bool) {
+func (h *Handler) authorizeCareAction(w http.ResponseWriter, r *http.Request, actor int64, action string) bool {
 	duty, err := carerepo.Duty(r.Context(), h.DB, actor)
 	if internalError(w, err) {
-		return "", false
-	}
-	return duty, true
-}
-
-func (h *Handler) authorizeCareAction(w http.ResponseWriter, r *http.Request, actor int64, action string) bool {
-	duty, ok := h.careDuty(w, r, actor)
-	if !ok {
 		return false
 	}
 	if !carepolicy.Allowed(carepolicy.Duty(duty), carepolicy.Action(action)) {
@@ -48,13 +42,6 @@ func (h *Handler) authorizeCareAction(w http.ResponseWriter, r *http.Request, ac
 		return false
 	}
 	return true
-}
-
-// Log sensitive reads before returning personal or care history data. If the
-// audit cannot be written, deny disclosure instead of silently skipping it.
-func (h *Handler) auditCareAccess(w http.ResponseWriter, r *http.Request, actor int64, action string, incidentID *int64) bool {
-	_, err := h.DB.ExecContext(r.Context(), "INSERT INTO care_access_audit(admin_id,action,incident_id) VALUES(?,?,?)", actor, action, incidentID)
-	return !internalError(w, err)
 }
 
 // commitCareChange records the audit in the same transaction as the mutation.
@@ -66,11 +53,7 @@ func commitCareChange(ctx context.Context, tx *sql.Tx, actor int64, action strin
 }
 
 func (h *Handler) receiptConfigured() bool {
-	secret := h.Cfg.Requests.CareReceiptSecret
-	if !h.Cfg.Requests.Loaded {
-		secret = config.Secret("CARE_RECEIPT_SECRET")
-	}
-	return len(secret) >= 32
+	return len(h.careReceiptSecret()) >= 32
 }
 
 func (h *Handler) careDiagnostics(w http.ResponseWriter, r *http.Request) {

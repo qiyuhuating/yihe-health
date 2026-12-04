@@ -73,10 +73,34 @@ func TestOutboxDispatchIsRecordedButNotFalselyDelivered(t *testing.T) {
 func TestOverdueSOSCreatesEscalationAuditAndFallback(t *testing.T) {
 	pool := testCareDB(t)
 	ctx := context.Background()
+	pool.SetMaxOpenConns(1)
+	pool.SetMaxIdleConns(1)
+	d := &dispatcher{db: pool, escalationPhone: "13800000002"}
+	counter := func(name string) int64 {
+		t.Helper()
+		var key string
+		var n int64
+		if err := pool.QueryRowContext(ctx, "SHOW SESSION STATUS LIKE ?", name).Scan(&key, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	begin, commit, selects := counter("Com_begin"), counter("Com_commit"), counter("Com_select")
+	for range 32 {
+		if err := d.escalate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		sampleCareQueue(ctx, pool)
+	}
+	if b, c, s := counter("Com_begin")-begin, counter("Com_commit")-commit, counter("Com_select")-selects; b != 0 || c != 0 || s != 64 {
+		t.Fatalf("idle care cycles: begin=%d commit=%d select=%d", b, c, s)
+	}
+	t.Log("32 idle care cycles: zero BEGIN/COMMIT, 64 SELECT")
+
 	if _, err := pool.ExecContext(ctx, "UPDATE care_incident SET due_at=CURRENT_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
-	d := &dispatcher{db: pool, escalationPhone: "13800000002"}
+
 	if err := d.escalate(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +247,7 @@ func TestOfflineDeviceScanRunsOnceUntilNextOnlineSession(t *testing.T) {
 		last_online_at=CURRENT_TIMESTAMP(6)-INTERVAL 3 MINUTE,boot_seq=2,person_handled=1 WHERE device_id=1`); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if err := scanOffline(ctx, pool); err != nil {
 			t.Fatal(err)
 		}

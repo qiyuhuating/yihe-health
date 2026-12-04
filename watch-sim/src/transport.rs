@@ -98,16 +98,16 @@ impl Client {
             .post(&format!("{}/{}", self.base, path.trim_start_matches('/')))
             .set("Content-Type", "application/json")
             .set("Accept", "application/json");
-        if self.signing || matches!(path, "api/v1/device/report" | "api/v1/device/sos") {
-            if let Some(c) = cred {
-                let headers = c.headers(
-                    raw,
-                    crate::now_unix(),
-                    uuid::Uuid::new_v4().simple().to_string(),
-                );
-                for (k, v) in headers.pairs_ref() {
-                    req = req.set(k, v);
-                }
+        if (self.signing || matches!(path, "api/v1/device/report" | "api/v1/device/sos"))
+            && let Some(c) = cred
+        {
+            let headers = c.headers(
+                raw,
+                crate::now_unix(),
+                uuid::Uuid::new_v4().simple().to_string(),
+            );
+            for (k, v) in headers.pairs_ref() {
+                req = req.set(k, v);
             }
         }
         let response = match req.send_bytes(raw) {
