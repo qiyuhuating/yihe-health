@@ -120,7 +120,7 @@ MySQL 8.4 是**唯一生产业务数据库**，保存档案、会话、告警、
 
 ## 开发与构建
 
-当前主分支为 `main`。Linux VPS 和 Windows WSL（包括 Codex）默认使用 Bash；通用开发要求 Node.js 26.x、Go 1.27.4，Rust 模块使用 Rust 1.100.0 或更高版本。WSL 建议将源码放在 Linux 文件系统（如 `~/projects`），避免在 `/mnt/c` 下安装大量依赖。
+当前主分支为 `main`。Linux VPS 和 Windows WSL（包括 Codex）默认使用 Bash；通用开发要求 Node.js 26.x、Go 1.27.4，Rust 模块使用 Rust 1.100.1 或更高版本。WSL 建议将源码放在 Linux 文件系统（如 `~/projects`），避免在 `/mnt/c` 下安装大量依赖。
 
 ```bash
 mkdir -p ~/projects

@@ -46,9 +46,9 @@ jobs:
       - name: Prepare Rust
         shell: pwsh
         run: |
-          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
           if ($LASTEXITCODE) { throw 'Rust toolchain setup failed' }
-          'RUSTUP_TOOLCHAIN=1.100.0' >> $env:GITHUB_ENV
+          'RUSTUP_TOOLCHAIN=1.100.1' >> $env:GITHUB_ENV
       - name: Build actual Windows installer
         shell: pwsh
         run: ./desktop/build.ps1

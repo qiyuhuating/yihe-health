@@ -118,7 +118,7 @@ MySQL 8.4 is the **only production application database** for resident data, ses
 
 ## Development
 
-The active default branch is `main`. Use Bash on Linux VPS hosts and Windows WSL (including Codex). General development requires Node.js 26.x and Go 1.27.4; Rust modules require Rust 1.100.0 or newer. On WSL, keep the checkout in the Linux filesystem (for example, `~/projects`) rather than installing large dependency trees under `/mnt/c`.
+The active default branch is `main`. Use Bash on Linux VPS hosts and Windows WSL (including Codex). General development requires Node.js 26.x and Go 1.27.4; Rust modules require Rust 1.100.1 or newer. On WSL, keep the checkout in the Linux filesystem (for example, `~/projects`) rather than installing large dependency trees under `/mnt/c`.
 
 ```bash
 mkdir -p ~/projects
