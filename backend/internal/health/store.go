@@ -139,7 +139,7 @@ type ownerPreparation struct {
 	oldID, deviceID, epoch int64
 	hasDevice              bool
 	ids                    []any
-	seen                   map[string]uint8
+	seen                   map[[32]byte]uint8
 }
 
 func (p *ownerPreparation) matches(o Owner) bool {
@@ -151,16 +151,16 @@ func (p *ownerPreparation) matches(o Owner) bool {
 // SaveProtected must still receive the authoritative, revalidated owner.
 func (batch *PreparedBatch) PrepareOwner(o Owner) {
 	p := ownerPreparation{oldID: o.OldID, epoch: o.Epoch,
-		ids: make([]any, 1, len(batch.input)+1), seen: make(map[string]uint8, len(batch.input))}
+		ids: make([]any, 1, len(batch.input)+1), seen: make(map[[32]byte]uint8, len(batch.input))}
 	if o.DeviceID != nil {
 		p.hasDevice, p.deviceID = true, *o.DeviceID
 	}
 	assignBatchIdentities(o, batch.input)
 	for i := range batch.input {
 		item := &batch.input[i]
-		if _, exists := p.seen[item.id]; !exists {
+		if _, exists := p.seen[item.key]; !exists {
 			p.ids = append(p.ids, item.key[:])
-			p.seen[item.id] = 0
+			p.seen[item.key] = uint8(i + 1)
 		}
 	}
 	batch.prepared = p
@@ -198,7 +198,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		batch.PrepareOwner(o)
 	}
 	ids, seen := batch.prepared.ids, batch.prepared.seen
-	// Selection mutates the map, and even a rolled-back save consumes its plan.
+	// Even a rolled-back save consumes its request-local identity plan.
 	batch.prepared = ownerPreparation{}
 	trace := observability.TransactionTraceFrom(ctx)
 	started := trace.Start()
@@ -208,12 +208,12 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		return 0, 0, err
 	}
 	started = trace.Start()
-	previous, err := loadStoredSamples(ctx, tx, ids, batch.minimumVersion, o.OldID, box)
+	previous, storedCount, err := loadStoredSamples(ctx, tx, ids, input, seen, batch.minimumVersion, o.OldID, box)
 	trace.End("health_sample_lookup", started)
 	if err != nil {
 		return 0, 0, err
 	}
-	existingOnly := existingUpdateEnabled(ctx) && len(previous) == len(ids)-1
+	existingOnly := existingUpdateEnabled(ctx) && storedCount == len(ids)-1
 	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
 	trace.End("health_selection", started)
@@ -459,7 +459,7 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 	return args, history, nil
 }
 
-func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersion, owner int64, box *securestore.Box) (map[string]storedSample, error) {
+func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []preparedSample, slots map[[32]byte]uint8, minimumVersion, owner int64, box *securestore.Box) ([]storedSample, int, error) {
 	// Older stored versions cannot require equality/conflict comparison against
 	// any input in this batch. Keep their metadata but avoid serializing and
 	// transferring the JSON under the owner lock. Equal/newer versions retain
@@ -467,19 +467,30 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersio
 	ids[0] = minimumVersion
 	rows, err := tx.QueryContext(ctx, batchSQL(batchLookup, len(ids)-1), ids...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	previous := make(map[string]storedSample, len(ids)-1)
-	var id string
+	previous := make([]storedSample, len(input))
+	count := 0
+	var key sql.RawBytes
 	var version, revision int64
 	var raw sql.RawBytes
 	var cipher sql.NullString
 	var scratch []byte
 	for rows.Next() {
-		if err = rows.Scan(&id, &version, &revision, &raw, &cipher); err != nil {
+		if err = rows.Scan(&key, &version, &revision, &raw, &cipher); err != nil {
 			break
 		}
-		item := storedSample{version: version, revision: revision}
+		if len(key) != 32 {
+			err = errors.New("invalid stored sample identity width")
+			break
+		}
+		slot := slots[[32]byte(key)]
+		if slot == 0 || previous[slot-1].exists {
+			err = errors.New("unexpected stored sample identity")
+			break
+		}
+		id := input[slot-1].id
+		item := storedSample{version: version, revision: revision, exists: true}
 		stored := ProjectionPayload{JSON: raw}
 		if cipher.Valid {
 			stored.Cipher = &cipher.String
@@ -499,14 +510,15 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersio
 		if err != nil {
 			break
 		}
-		previous[id] = item
+		previous[slot-1] = item
+		count++
 	}
 	if err == nil {
 		err = rows.Err()
 	}
 	rows.Close()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return previous, nil
+	return previous, count, nil
 }
