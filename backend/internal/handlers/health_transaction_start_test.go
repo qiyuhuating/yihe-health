@@ -174,3 +174,19 @@ func TestHealthTransactionStartResize(t *testing.T) {
 		t.Fatal("leaked permits")
 	}
 }
+
+// resizeHealthStarts only resizes an already enabled gate. In-flight
+// transactions retain their permits; growth wakes eligible queued requests.
+func (a *healthWriteAdmission) resizeHealthStarts(limit int) bool {
+	if limit < 1 || limit > healthWriteConcurrency {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.transactionLimit.Load() == 0 {
+		return false
+	}
+	a.transactionLimit.Store(int32(limit))
+	a.dispatchHealthStartsLocked()
+	return true
+}

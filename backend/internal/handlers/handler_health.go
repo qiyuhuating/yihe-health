@@ -164,10 +164,17 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	if internalError(w, err) {
 		return
 	}
-	if conn != nil {
-		defer conn.Close()
-	}
-	defer tx.Rollback()
+	// A failed precommit path rolls back before returning its connection.
+	// A successful COMMIT consumes tx; the explicit successful handoff
+	// below also consumes conn before projection.
+	defer func() {
+		if tx != nil {
+			tx.Rollback()
+		}
+		if conn != nil {
+			conn.Close()
+		}
+	}()
 	// In experimental late-lock mode, perform the expensive sample write
 	// under the owner-clock lock before locking the device row. Revalidate the
 	// full device binding under FOR UPDATE before committing anything.
@@ -262,6 +269,9 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	trace.End("business_sql", start)
 	start = trace.Start()
 	err = tx.Commit()
+	if err == nil {
+		tx = nil
+	}
 	var commitElapsed, lockElapsed time.Duration
 	if trace != nil {
 		ended := time.Now()
@@ -280,6 +290,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		// waiting while recording diagnostics or publishing a projection.
 		h.healthWrites.finishTransaction(req.DeviceNo)
 		conn.Close()
+		conn = nil
 	}
 	if adaptive {
 		timing.hold = lockElapsed
@@ -297,7 +308,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		trace("commit", commitElapsed)
 	}
 	if err != nil && grouped {
-		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{err: errGroupCommitUnknown})
+		h.healthWrites.finishHealthGroup(peer, committedGroup)
 		peer = nil
 		logInternalError(err)
 		writeHealthCommitUnknown(w)
@@ -315,7 +326,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	// preserve order. The worker never holds a DB connection or a write slot.
 	if grouped {
 		h.advanceCoreAfterCommit(owner, &combined)
-		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{cursor: cursor})
+		h.healthWrites.finishHealthGroup(peer, committedGroup)
 		cursor -= int64(len(peer.upload.req.Samples))
 		peer = nil
 		observability.Default.Add("yihe_health_group_commits_total", 1)

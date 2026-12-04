@@ -6,6 +6,7 @@ import (
 	"errors"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"net/http"
+	"slices"
 	"time"
 
 	"yihe-care/internal/health"
@@ -82,13 +83,8 @@ func (a *healthWriteAdmission) finishHealthGroup(w *healthWriteWaiter, result *h
 	if result == nil {
 		return
 	}
-	for i, v := range a.waiters {
-		if v == w {
-			copy(a.waiters[i:], a.waiters[i+1:])
-			a.waiters[len(a.waiters)-1] = nil
-			a.waiters = a.waiters[:len(a.waiters)-1]
-			break
-		}
+	if i := slices.Index(a.waiters, w); i >= 0 {
+		a.waiters = slices.Delete(a.waiters, i, i+1)
 	}
 	w.result = result
 	close(w.ready)

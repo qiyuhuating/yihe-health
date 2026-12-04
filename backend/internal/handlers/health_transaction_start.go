@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -77,31 +78,10 @@ func (a *healthWriteAdmission) reserveHealthStart(ctx context.Context, device st
 		}
 		delete(a.transactionPermits, device)
 	} else {
-		for i, v := range a.transactionWaiters {
-			if v == w {
-				copy(a.transactionWaiters[i:], a.transactionWaiters[i+1:])
-				a.transactionWaiters[len(a.transactionWaiters)-1] = nil
-				a.transactionWaiters = a.transactionWaiters[:len(a.transactionWaiters)-1]
-				break
-			}
+		if i := slices.Index(a.transactionWaiters, w); i >= 0 {
+			a.transactionWaiters = slices.Delete(a.transactionWaiters, i, i+1)
 		}
 	}
 	a.dispatchHealthStartsLocked()
 	return false
-}
-
-// resizeHealthStarts only resizes an already enabled gate. In-flight
-// transactions retain their permits; growth wakes eligible queued requests.
-func (a *healthWriteAdmission) resizeHealthStarts(limit int) bool {
-	if limit < 1 || limit > healthWriteConcurrency {
-		return false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.transactionLimit.Load() == 0 {
-		return false
-	}
-	a.transactionLimit.Store(int32(limit))
-	a.dispatchHealthStartsLocked()
-	return true
 }
