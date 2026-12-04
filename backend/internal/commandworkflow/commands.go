@@ -47,7 +47,7 @@ func Create(ctx context.Context, store *db.Database, actor int64, req CreateRequ
 	}
 	defer tx.Rollback()
 
-	device, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, req.DeviceID))
+	device, err := devicerepo.LockDeviceRecord(ctx, tx, req.DeviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CreateResult{}, ErrDeviceMissing
 	}
