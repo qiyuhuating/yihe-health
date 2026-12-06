@@ -11,13 +11,16 @@
         </div>
       </header>
       <div v-if="loadError" class="collection-feedback" role="alert">{{ loadError }}<el-button plain @click="loadNotices">重新加载公告</el-button></div>
+      <!-- Double click stays for pointer users; the 查看 button in the action
+           column is the keyboard and touch reachable path into the detail view. -->
       <el-table class="managed-notices-desktop" v-loading="isLoading" :data="notices" @row-dblclick="getDetail" row-class-name="clickable-row">
         <template #empty><div  class="care-empty-state"><strong>暂无已发布公告</strong><span>发布后的公告会显示在这里。</span></div></template>
         <el-table-column type="index" label="序号" width="80" align="center"></el-table-column>
         <el-table-column prop="title" label="公告标题" min-width="260" show-overflow-tooltip></el-table-column>
         <el-table-column prop="time" label="发布时间" width="190" align="center"></el-table-column>
-        <el-table-column label="操作" width="180" align="center">
+        <el-table-column label="操作" width="250" align="center">
           <template #default="scope" >
+            <el-button size="small" @click="getDetail(scope.row)">查看</el-button>
             <el-button size="small" @click="handleEdit(scope.$index, scope.row)">编辑</el-button>
             <el-button size="small" type="danger" :disabled="deletingId !== null" @click="handleDelete(scope.$index, scope.row)">删除</el-button>
           </template>

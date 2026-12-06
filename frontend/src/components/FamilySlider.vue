@@ -38,6 +38,9 @@ const route = useRoute()
 .care-menu .el-menu-item.is-active .el-icon,
 .care-menu .el-menu-item.is-active i { color: var(--care-primary); }
 .care-menu .el-menu-item:focus-visible { outline: var(--care-focus-width) solid var(--care-sidebar-accent); outline-offset: 2px; }
+/* The active item already uses --care-sidebar-active-bg as its background, so the
+   light accent ring above is nearly invisible on it. Give it a dark ring instead. */
+.care-menu .el-menu-item.is-active:focus-visible { outline: var(--care-focus-width) solid var(--care-brand-dark); outline-offset: 2px; }
 .nav-profile-icon { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 14px; }
 .nav-label-short { display: none; }
 .sidebar-moment { position: relative; min-height: 210px; flex: 1; overflow: hidden; }

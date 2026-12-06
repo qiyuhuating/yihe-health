@@ -64,7 +64,11 @@ function stateClass(row: TRecord, field: RecordField): string {
 </script>
 
 <style scoped>
-@media (max-width: 900px) {
+/* Must match the JS breakpoint of every page that renders these cards:
+   useCollectionLayout() defaults to 1100px, so a narrower CSS breakpoint would
+   leave 901-1100px viewports showing desktop card styling inside a layout the
+   script already switched to the stacked mobile one. */
+@media (max-width: 1100px) {
   .admin-record-list { display: grid; gap: 20px; }
   .admin-record { min-width: 0; padding: 20px 0; border-top: 1px solid #dce4da; }
   .admin-record:first-child { padding-top: 4px; border-top: 0; }

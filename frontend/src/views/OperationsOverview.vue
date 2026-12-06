@@ -39,7 +39,7 @@
     </section>
     <section class="announcement-panel">
       <div class="panel-heading">
-        <div><h2>平台公告 <span v-if="!isLoading && !loadError" class="notice-count" :aria-label="'共 ' + total + ' 条公告'">{{ total }}</span></h2><p>面向家属发布的服务与照护信息</p></div>
+        <div><h2>平台公告 <span v-if="!isLoading && !loadError" class="notice-count">{{ total }}<span class="sr-only"> 条公告</span></span></h2><p>面向家属发布的服务与照护信息</p></div>
         <form class="search-box" role="search" @submit.prevent="loadNotices()"><label class="search-label" for="admin-notice-search">按标题查找公告</label><el-input id="admin-notice-search" v-model="searchText" placeholder="搜索公告标题" :disabled="isLoading" clearable @clear="loadNotices"><template #append><el-button :icon="Search" aria-label="搜索公告" :loading="isLoading" native-type="submit"></el-button></template></el-input></form>
       </div>
       <el-table class="desktop-announcements" v-loading="isLoading" :data="notices" @row-click="getDetail" row-class-name="clickable-row">
@@ -198,9 +198,14 @@ const workbenchDescription = computed(() => {
   if (authState.account?.duty === 'caregiver') return '接单、开始照护并记录处置过程，复核由主管完成。'
   return '查看设备异常与平台公告，及时跟进照护事项。'
 })
+// A first load has no rows yet, so the empty template must not claim there are
+// no notices while the request is still in flight.
 const emptyTitle = computed(() => loadError.value ? '公告暂时无法加载' :
+  isLoading.value ? '正在加载公告…' :
   appliedSearch.value ? '没有找到相关公告' : '暂时没有公告')
-const emptyDescription = computed(() => loadError.value || (appliedSearch.value
+const emptyDescription = computed(() => loadError.value || (isLoading.value
+  ? '请稍候。'
+  : appliedSearch.value
   ? '试试其他标题关键词，或清除搜索条件查看全部公告。'
   : '发布后的服务信息和照护提醒会显示在这里。'))
 

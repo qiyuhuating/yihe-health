@@ -96,8 +96,10 @@ html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disab
   border-color: var(--care-primary);
 }
 
-/* The wrapper owns the field boundary; native inputs remain unframed. */
-.el-input__inner {
+/* The wrapper owns the field boundary; native inputs remain unframed.
+   These overrides need the #app scope: the bundled Element Plus stylesheet is
+   emitted after this file, so a bare .el-input__inner loses to it. */
+#app .el-input__inner {
   height: calc(var(--care-control-height) - 2px);
   font-size: 16px;
 }
@@ -221,6 +223,15 @@ html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disab
   background: var(--care-success-bg);
 }
 
+/* The group draws one ring for :focus-within, which looks identical whether the
+   caret sits in the field or on the button. Give the button its own inner ring
+   and tint so keyboard users can tell where focus actually is. */
+#app .el-input-group .el-input-group__append .el-button:focus-visible {
+  outline: 2px solid var(--care-primary);
+  outline-offset: -2px;
+  background: var(--care-success-bg);
+}
+
 #app .el-input-group .el-input-group__append .el-button:not(:disabled):active {
   transform: none;
   background: var(--care-success-border);
@@ -255,39 +266,41 @@ html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disab
   background: var(--care-success-bg);
 }
 
-/* Minimum 44px touch/click target for all interactive controls per docs/UI_UX.md. */
-.el-button {
+/* Minimum 44px touch/click target for all interactive controls per docs/UI_UX.md.
+   Scoped to #app so the bundled Element Plus stylesheet, which is emitted after
+   this file, cannot win on equal specificity. */
+#app .el-button {
   min-height: var(--care-target-min);
   font-size: 15px;
 }
 
-.el-button--small {
+#app .el-button--small {
   min-height: var(--care-target-min);
   font-size: 14px;
 }
 
-.el-form-item__label {
+#app .el-form-item__label {
   font-size: 15px;
   line-height: 1.5;
 }
 
-.el-table {
+#app .el-table {
   font-size: 16px;
   color: var(--care-ink);
   border-radius: 12px;
   overflow: hidden;
 }
 
-.el-table th.el-table__cell {
+#app .el-table th.el-table__cell {
   font-size: 14px;
 }
 
-.el-menu-item,
-.el-sub-menu__title {
+#app .el-menu-item,
+#app .el-sub-menu__title {
   font-size: 16px;
 }
 
-.el-tabs__item {
+#app .el-tabs__item {
   font-size: 15px;
 }
 

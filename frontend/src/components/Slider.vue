@@ -88,6 +88,9 @@ watch(() => route.path, async () => {
 .care-menu .el-menu-item.is-active i { color: var(--care-brand-dark); }
 .care-menu .el-menu-item:focus-visible,
 .care-menu :deep(.el-sub-menu__title:focus-visible) { outline: var(--care-focus-width) solid var(--care-sidebar-active-bg); outline-offset: -3px; }
+/* The active item already uses --care-sidebar-active-bg as its background, so the
+   light ring above would be invisible on it. Give it a dark ring instead. */
+.care-menu .el-menu-item.is-active:focus-visible { outline: var(--care-focus-width) solid var(--care-brand-dark); outline-offset: -3px; }
 .care-menu :deep(.el-menu-item-group__title) { display: none; }
 .care-menu :deep(.el-sub-menu .el-menu-item) { min-width: 0; padding-left: 48px !important; }
 .sidebar-note { display: flex; gap: 8px; align-items: flex-start; margin: auto 16px 20px; padding: 12px; border: 1px solid var(--care-sidebar-border); border-radius: 9px; color: var(--care-sidebar-text); font-size: 13px; line-height: 1.65; }
