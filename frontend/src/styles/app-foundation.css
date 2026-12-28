@@ -206,6 +206,13 @@ html[data-care-input="pointer"] :is(button, .el-button):not(:disabled, .is-disab
   background: var(--care-success-bg);
 }
 
+/* Preserve the outer group ring while identifying the focused action separately. */
+#app .el-input-group .el-input-group__append .el-button:focus-visible {
+  outline: 2px solid var(--care-primary);
+  outline-offset: -2px;
+  background: var(--care-success-bg);
+}
+
 #app .el-input-group .el-input-group__append .el-button:not(:disabled):active {
   transform: none;
   background: var(--care-success-border);

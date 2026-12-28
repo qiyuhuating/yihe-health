@@ -39,7 +39,7 @@
     </section>
     <section class="announcement-panel">
       <div class="panel-heading">
-        <div><h2>平台公告 <span v-if="!isLoading && !loadError" class="notice-count" :aria-label="'共 ' + total + ' 条公告'">{{ total }}</span></h2><p>面向家属发布的服务与照护信息</p></div>
+        <div><h2>平台公告 <span v-if="!isLoading && !loadError" class="notice-count"><span class="sr-only">共 </span>{{ total }}<span class="sr-only"> 条公告</span></span></h2><p>面向家属发布的服务与照护信息</p></div>
         <form class="search-box" role="search" @submit.prevent="loadNotices()"><label class="search-label" for="admin-notice-search">按标题查找公告</label><el-input id="admin-notice-search" v-model="searchText" placeholder="搜索公告标题" :disabled="isLoading" clearable @clear="loadNotices"><template #append><el-button :icon="Search" aria-label="搜索公告" :loading="isLoading" native-type="submit"></el-button></template></el-input></form>
       </div>
       <el-table v-if="!mobileLayout" class="desktop-announcements" v-loading="isLoading" :data="notices" @row-click="getDetail" row-class-name="clickable-row">
@@ -49,10 +49,10 @@
         </el-table-column>
         <el-table-column prop="time" label="发布时间" width="155"></el-table-column>
         <el-table-column label="查看" width="110" align="right"><template #default="scope"><el-button link @click.stop="getDetail(scope.row)">查看详情 <el-icon aria-hidden="true"><ArrowRight /></el-icon></el-button></template></el-table-column>
-        <template #empty><div class="table-empty" role="status"><img v-if="!loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div></template>
+        <template #empty><div class="table-empty" role="status"><img v-if="!isLoading && !loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="!isLoading && loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="!isLoading && appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div></template>
       </el-table>
       <div v-else class="mobile-announcements" v-loading="isLoading">
-        <div v-if="!notices.length" class="table-empty" role="status"><img v-if="!loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div>
+        <div v-if="!notices.length" class="table-empty" role="status"><img v-if="!isLoading && !loadError && !appliedSearch" src="/static/img/care-announcement-empty.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><strong>{{ emptyTitle }}</strong><span>{{ emptyDescription }}</span><el-button v-if="!isLoading && loadError" plain @click="loadNotices">重新加载</el-button><el-button v-else-if="!isLoading && appliedSearch" plain @click="clearSearch">清除搜索条件</el-button></div>
         <button v-for="notice in notices" :key="notice.textId" type="button" class="mobile-notice" :aria-label="'查看详情：' + (notice.title || '未命名公告')" @click="getDetail(notice)"><span><strong>{{ notice.title || '未命名公告' }}</strong><time>{{ notice.time || '暂无发布时间' }}</time></span><el-icon aria-hidden="true"><ArrowRight /></el-icon></button>
       </div>
       <div class="pagination-wrap" v-if="total > pageSize"><el-pagination @size-change="handleSizeChange" @current-change="changePage" v-model:current-page="currentPage" :page-size="pageSize" layout="total, sizes, prev, pager, next" :total="total"></el-pagination></div>
@@ -200,9 +200,9 @@ const workbenchDescription = computed(() => {
   if (authState.account?.duty === 'caregiver') return '接单、开始照护并记录处置过程，复核由主管完成。'
   return '查看设备异常与平台公告，及时跟进照护事项。'
 })
-const emptyTitle = computed(() => loadError.value ? '公告暂时无法加载' :
-  appliedSearch.value ? '没有找到相关公告' : '暂时没有公告')
-const emptyDescription = computed(() => loadError.value || (appliedSearch.value
+const emptyTitle = computed(() => isLoading.value ? '正在加载公告…' :
+  loadError.value ? '公告暂时无法加载' : appliedSearch.value ? '没有找到相关公告' : '暂时没有公告')
+const emptyDescription = computed(() => isLoading.value ? '请稍候。' : loadError.value || (appliedSearch.value
   ? '试试其他标题关键词，或清除搜索条件查看全部公告。'
   : '发布后的服务信息和照护提醒会显示在这里。'))
 
