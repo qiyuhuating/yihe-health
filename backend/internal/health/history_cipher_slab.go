@@ -25,20 +25,28 @@ func appendPackedSlabRows(args []any, o Owner, input []preparedSample, events []
 			return appendChangeRows(args, o, input, events, box, historyPacked)
 		}
 	}
-	slab := make([]byte, 0, total)
+	var slab []byte
+	history := borrowHistoryBuffer(total)
+	if history == nil {
+		slab = make([]byte, 0, total)
+	} else {
+		slab = history.bytes[:0]
+	}
+	var aad [192]byte
 	scratch := make([]byte, len(prefix), len(prefix)+maxPayload)
 	copy(scratch, prefix)
+	defer clear(scratch[:cap(scratch)])
 	owner := any(o.OldID)
 	for _, i := range events {
 		event := &input[i]
 		scratch = append(scratch[:len(prefix)], event.payload...)
 		start := len(slab)
 		var err error
-		slab, err = box.AppendCompactBytes(slab, scratch, changePayloadScope(event.revision, o.OldID, event.id))
+		slab, err = box.AppendCompactBytesAAD(slab, scratch, appendChangeScope(aad[:0], event.revision, o.OldID, event.id))
 		if err != nil {
-			return nil, nil, err
+			return nil, history, err
 		}
 		args = append(args, event.revision, owner, event.key[:], json.RawMessage(nil), slab[start:len(slab):len(slab)])
 	}
-	return args, nil, nil
+	return args, history, nil
 }

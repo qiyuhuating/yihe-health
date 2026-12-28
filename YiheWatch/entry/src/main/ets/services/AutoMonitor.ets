@@ -54,7 +54,7 @@ export class AutoMonitor {
         else if (decision === 'busy') { delay = 1000; }
         else if (decision === 'retry') {
           this.failures = Math.min(this.failures + 1, 5);
-          delay = Math.min(this.interval * Math.pow(2, this.failures), 900000);
+          delay = Math.min(this.interval * 2 ** this.failures, 900000);
         } else { this.failures = 0; }
         this.schedule(delay);
       }

@@ -134,7 +134,7 @@ def verify(repo, branch, sha, api=get_api):
     if (api(ref).get("commit") or {}).get("sha") != sha:
         raise ValueError("branch moved during verification; rerun on the new head")
     return {"source_sha": sha, "branch": branch, "repository": repo,
-            "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "verified_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "workflows": [{key: r[key] for key in ("id", "head_sha", "html_url", "conclusion")} for r in selected],
             "artifacts": evidence,
             "security_artifacts": security_evidence,

@@ -45,9 +45,7 @@ func TestNotificationThroughput(t *testing.T) {
 			var writers sync.WaitGroup
 			started := time.Now()
 			for range replicas {
-				writers.Add(1)
-				go func() {
-					defer writers.Done()
+				writers.Go(func() {
 					for {
 						first := int(next.Add(batch)) - batch
 						if first >= count {
@@ -70,7 +68,7 @@ func TestNotificationThroughput(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			writers.Wait()
 			enqueueElapsed := time.Since(started)
@@ -153,9 +151,7 @@ func TestNotificationThroughput(t *testing.T) {
 			var processed atomic.Int64
 			started = time.Now()
 			for range replicas {
-				writers.Add(1)
-				go func() {
-					defer writers.Done()
+				writers.Go(func() {
 					for {
 						n, err := d.Drain(ctx, batch)
 						processed.Add(int64(n))
@@ -167,7 +163,7 @@ func TestNotificationThroughput(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			writers.Wait()
 			drainElapsed := time.Since(started)

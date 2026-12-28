@@ -108,8 +108,7 @@ func TestConcurrentPullAndSafeRedelivery(t *testing.T) {
 	var wg sync.WaitGroup
 	out := make(chan *httptest.ResponseRecorder, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() { defer wg.Done(); out <- callAPI(h.commandPull, commandCredentials()) }()
+		wg.Go(func() { ; out <- callAPI(h.commandPull, commandCredentials()) })
 	}
 	wg.Wait()
 	close(out)
@@ -159,10 +158,10 @@ func TestDailyRebuildCorrectionsDeletionAndIsolation(t *testing.T) {
 	admin := capabilityAdmin(h, h.healthDaily)
 	req := map[string]any{"oldId": 1, "source": "watch", "sourceDevice": "WATCH001", "metric": "heart_rate", "semantics": "instant", "day": "2026-10-20", "offsetMinutes": 480, "days": 2}
 	tm := time.Date(2026, 10, 20, 12, 0, 0, 0, time.FixedZone("", 8*3600))
-	s := health.Sample{RecordID: "daily", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: health.Number(80), Start: tm, End: tm, Version: 1}
+	s := health.Sample{RecordID: "daily", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: new(float64(80)), Start: tm, End: tm, Version: 1}
 	otherSource := s
 	otherSource.Source = "WATCH"
-	otherSource.Value = health.Number(199)
+	otherSource.Value = new(float64(199))
 	batch := commandCredentials()
 	batch["samples"] = []health.Sample{s, otherSource}
 	api(t, h.healthBatch, batch)
@@ -181,7 +180,7 @@ func TestDailyRebuildCorrectionsDeletionAndIsolation(t *testing.T) {
 	s.Version = 2
 	s.Start = s.Start.Add(24 * time.Hour)
 	s.End = s.Start
-	s.Value = health.Number(90)
+	s.Value = new(float64(90))
 	batch["samples"] = []health.Sample{s}
 	api(t, h.healthBatch, batch)
 	items = api(t, admin, req)["items"].([]any)

@@ -52,7 +52,7 @@ func TestContinuousStatisticsExactSource(t *testing.T) {
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	at := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "exact", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "exact", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	out := api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}})
 	if out["returnCode"] != "1111" {
 		t.Fatal(out)

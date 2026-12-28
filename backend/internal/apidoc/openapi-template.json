@@ -3606,6 +3606,7 @@
                 "schema": {
                   "properties": {
                     "databaseReady": {},
+                    "draining": {},
                     "primaryEngine": {},
                     "configError": {},
                     "analytics": {}

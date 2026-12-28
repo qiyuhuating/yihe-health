@@ -25,7 +25,7 @@ func coreSamples(at time.Time, n int) []health.Sample {
 	samples := make([]health.Sample, n)
 	for i := range samples {
 		start := at.Add(time.Duration(i) * time.Minute)
-		samples[i] = health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: health.Number(float64(60 + i%31)), Start: start, End: start, Version: 1}
+		samples[i] = health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: new(float64(60 + i%31)), Start: start, End: start, Version: 1}
 	}
 	return samples
 }
@@ -63,7 +63,7 @@ func TestCoreColumnCacheParity(t *testing.T) {
 	for _, fractional := range []bool{false, true} {
 		x := coreSamples(at, 256)
 		if fractional {
-			x[17].Value = health.Number(71.125)
+			x[17].Value = new(71.125)
 		}
 		s := makeCoreSeries(key, 7, at.UnixNano(), at.Add(256*time.Minute).UnixNano(), x, nil, len(x), at)
 		if s == nil || s.exactInteger == fractional {
@@ -77,9 +77,7 @@ func TestCoreColumnCacheParity(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 1000 {
 				got, ok := c.get(key, 7, at.UnixNano(), at.Add(time.Minute).UnixNano(), at)
 				if !ok || got.Count != 1 || *got.Mean != 60 {
@@ -87,7 +85,7 @@ func TestCoreColumnCacheParity(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if _, ok := c.get(key, 8, series.from, series.to, at); ok {
@@ -149,7 +147,7 @@ func TestCoreStatisticsMySQL(t *testing.T) {
 	t.Logf("20 distinct warm windows: native mean=%s SQL mean=%s", nativeTime/20, sqlTime/20)
 	query.From, query.To = at.Add(time.Minute), at.Add(131*time.Minute)
 	observability.Default.Set("yihe_health_core_incremental_hits_total", 0)
-	samples[1].Version, samples[1].Value = 2, health.Number(120)
+	samples[1].Version, samples[1].Value = 2, new(float64(120))
 	batch["samples"] = []health.Sample{samples[1]}
 	api(t, plain.healthBatch, batch)
 	check()
@@ -172,7 +170,7 @@ func TestCoreStatisticsMySQL(t *testing.T) {
 	// A local commit advances a matching immutable projection without querying
 	// the change table; a foreign commit creates a gap that must be read from SQL.
 	key := coreKey{1, "watch", "WATCH001"}
-	samples[3].Version, samples[3].Value = 2, health.Number(98)
+	samples[3].Version, samples[3].Value = 2, new(float64(98))
 	batch["samples"] = []health.Sample{samples[3]}
 	api(t, h.healthBatch, batch)
 	revision, err := health.StatisticsRevision(t.Context(), pool, 1)
@@ -190,10 +188,10 @@ func TestCoreStatisticsMySQL(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	check()
-	samples[4].Version, samples[4].Value = 2, health.Number(103)
+	samples[4].Version, samples[4].Value = 2, new(float64(103))
 	batch["samples"] = []health.Sample{samples[4]}
 	api(t, plain.healthBatch, batch)
-	samples[5].Version, samples[5].Value = 2, health.Number(106)
+	samples[5].Version, samples[5].Value = 2, new(float64(106))
 	batch["samples"] = []health.Sample{samples[5]}
 	api(t, h.healthBatch, batch)
 	revision, err = health.StatisticsRevision(t.Context(), pool, 1)
@@ -224,7 +222,7 @@ func TestCoreRebuildAfterHistoricalCorrection(t *testing.T) {
 	if !ok || got.Count != 1 || *got.Mean != 60 {
 		t.Fatalf("reordered projection mismatch: %+v", got)
 	}
-	samples[0].Value = health.Number(71.125)
+	samples[0].Value = new(71.125)
 	if series := makeCoreSeries(coreKey{1, "watch", "WATCH001"}, 8, at.UnixNano(), to.UnixNano(), samples, nil, len(samples), at); series != nil {
 		t.Fatal("unordered fractional projection must preserve scalar order via fallback")
 	}

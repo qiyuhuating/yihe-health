@@ -9,6 +9,7 @@ import argparse
 import csv
 import importlib.util
 import json
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -168,12 +169,104 @@ def evaluate(root, expected_path):
     post=post_history(root/"vhdmp-post.json",root/"vhdmp-pre.json",arms[0]["start"],arms[-1]["end"],expected_path)
     return dict(eligible=not reasons and not integrity_reasons,reasons=reasons+integrity_reasons,workload_integrity_pass=not integrity_reasons,comparison_eligible=not reasons and not integrity_reasons,integrity_reasons=integrity_reasons,policy=POLICY,history=history,post_history=post,ratios=ratios,arms=arms,host_context=host_context(root/"host.csv",arms) if (root/"host.csv").exists() else None)
 
+# Native Windows lacks the guest block-device counters used above. Treat
+# observed MySQL sync tails as a separate stability guard, not disk latency.
+NATIVE_POLICY = dict(
+    probe_rounds=POLICY["probe_rounds"],
+    probe_p99_limit_ms=POLICY["probe_p99_limit_ms"],
+    probe_max_limit_ms=POLICY["probe_max_warning_ms"],
+    max_aa_ratio=POLICY["max_aa_p99_ratio"],
+    max_health_reject_fraction=POLICY["max_health_reject_fraction"],
+    sos_p99_limit_ms=50,
+)
+
+
+def native_probe(path):
+    row=json.loads(path.read_text(encoding="utf-8-sig"))
+    values=sorted(row["samples_ms"])
+    if len(values)!=NATIVE_POLICY["probe_rounds"] or row["count"]!=len(values) or any(not math.isfinite(v) or v<=0 for v in values):
+        raise ValueError("invalid native probe samples")
+    p99=values[(99*len(values)+99)//100-1]
+    if not math.isclose(p99,row["p99_ms"],rel_tol=1e-9) or not math.isclose(values[-1],row["max_ms"],rel_tol=1e-9):
+        raise ValueError("native probe summary mismatch")
+    return dict(p99_ms=p99,max_ms=values[-1])
+
+
+def native_stability(arms):
+    if [a["name"] for a in arms]!=["A1","A2","A3","A4"]:
+        raise ValueError("require four ordered native A/A arms")
+    reasons=[]
+    metrics=("commit_p99_ms","redo_sync_p99_ms","binlog_sync_p99_ms")
+    ratios={}
+    for k in metrics:
+        vals=[a[k] for a in arms]
+        if any(not math.isfinite(v) or v<=0 for v in vals):
+            raise ValueError("invalid native P99")
+        ratios[k]=max(vals)/min(vals)
+        if ratios[k]>NATIVE_POLICY["max_aa_ratio"]:
+            reasons.append(k+": A/A ratio exceeds limit")
+    for a in arms:
+        if a["health_queue_drops"] or a["sos_queue_drops"]:
+            reasons.append(a["name"]+": queue drop")
+        if a["rejected"]/960>NATIVE_POLICY["max_health_reject_fraction"]:
+            reasons.append(a["name"]+": health reject fraction exceeds limit")
+        if not 0<a["sos_p99_ms"]<=NATIVE_POLICY["sos_p99_limit_ms"]:
+            reasons.append(a["name"]+": SOS P99 exceeds limit")
+        for side in ("pre","post"):
+            v=a[side]
+            if v["p99_ms"]>NATIVE_POLICY["probe_p99_limit_ms"] or v["max_ms"]>NATIVE_POLICY["probe_max_limit_ms"]:
+                reasons.append(a["name"]+": "+side+" probe tail exceeds limit")
+    # These checks can reject unstable native evidence. Passing is only a
+    # necessary condition: caller must still verify identical settings,
+    # probe adjacency, host isolation and the actual candidate comparison.
+    return dict(stability_checks_pass=not reasons,reasons=reasons,ratios=ratios,
+                policy=NATIVE_POLICY,arms=arms,
+                comparison_eligible=False,
+                eligibility_note="Native screening only: independent probe adjacency and identical server settings require separate verification; no automatic promotion.")
+
+
+def evaluate_native(root):
+    trace=load_module("native_trace","analyze-ps-file-trace.py")
+    arms=[]
+    for name in ("A1","A2","A3","A4"):
+        log=(root/f"arm-{name}.log").read_text(encoding="utf-8-sig")
+        if "--- PASS: TestMixedSOSLatencyAB" not in log:
+            raise ValueError("incomplete native test "+name)
+        counts=re.findall(r"FIXED offered=(\d+) completed=(\d+) rejected=(\d+) queue_dropped=(\d+) sos_offered=(\d+) sos_dropped=(\d+)",log)
+        coverage=re.findall(r"MIXED_PS_TRACE wait_history=(\d+)/(\d+) statement_history=(\d+)/(\d+)",log)
+        responses=[json.loads(l.split("MIXED_SOS_AB ",1)[1]) for l in log.splitlines() if "MIXED_SOS_AB {" in l]
+        if len(counts)!=1 or len(coverage)!=1 or len(responses)!=1:
+            raise ValueError("missing or repeated native evidence")
+        offered,accepted,rejected,dropped,sos,sos_drop=map(int,counts[0])
+        wc,wl,sc,sl=map(int,coverage[0])
+        d=responses[0]
+        if offered!=960 or sos!=200 or accepted+rejected+dropped!=offered or d["variant"]!=name or d["health_count"]!=accepted or d["sos_count"]!=sos-sos_drop:
+            raise ValueError("native workload accounting mismatch")
+        if not 0<wc<wl or not 0<sc<sl:
+            raise ValueError("native trace coverage unavailable")
+        with (root/f"trace-{name}.jsonl").open(encoding="utf-8") as f:
+            r=trace.analyze(json.loads(l) for l in f)
+        parents=r["native_commit_parent_attribution"]
+        if not parents or parents["commits_with_matched_waits"]!=r["commit"]["count"]:
+            raise ValueError("native commit parent coverage incomplete")
+        arms.append(dict(name=name,commit_p99_ms=r["commit"]["p99_ms"],
+                         redo_sync_p99_ms=r["files"]["redo.sync"]["p99_ms"],
+                         binlog_sync_p99_ms=r["files"]["binlog.sync"]["p99_ms"],
+                         health=accepted,rejected=rejected,health_queue_drops=dropped,
+                         sos=d["sos_count"],sos_queue_drops=sos_drop,sos_p99_ms=d["sos"]["p99_ms"],
+                         pre=native_probe(root/f"probe-{name}-pre.json"),
+                         post=native_probe(root/f"probe-{name}-post.json")))
+    return native_stability(arms)
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
-    p.add_argument("--vhd-path",required=True)
+    modes=p.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--vhd-path")
+    modes.add_argument("--native",action="store_true",help="screen native A/A evidence; not full comparison eligibility")
     p.add_argument("--require-pass",action="store_true")
     a=p.parse_args()
-    result=evaluate(a.root,a.vhd_path)
+    result=evaluate_native(a.root) if a.native else evaluate(a.root,a.vhd_path)
     print(json.dumps(result,indent=2))
-    if a.require_pass and not result["eligible"]:raise SystemExit(2)
+    if a.require_pass and not result["stability_checks_pass" if a.native else "comparison_eligible"]:raise SystemExit(2)

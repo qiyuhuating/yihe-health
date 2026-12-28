@@ -61,36 +61,12 @@ func phoneInUse(ctx context.Context, tx *sql.Tx, box *securestore.Box, phone str
 	if err != nil {
 		return false, err
 	}
-	var used bool
-	query := `SELECT EXISTS(SELECT 1 FROM users WHERE
-	    (user_phone_protected=false AND user_phone=?) OR
-	    (user_phone_protected=true AND user_phone_lookup=?))
-	    OR EXISTS(SELECT 1 FROM family WHERE ` + userphone.FamilyMatch + `)`
-	args := []any{phone, lookup, phone, lookup}
-	if exceptFamilyID != nil {
-		query = `SELECT EXISTS(SELECT 1 FROM users WHERE
-		    (user_phone_protected=false AND user_phone=?) OR
-		    (user_phone_protected=true AND user_phone_lookup=?))
-		    OR EXISTS(SELECT 1 FROM family WHERE ` + userphone.FamilyMatch + ` AND family_id<>?)`
-		args = append(args, *exceptFamilyID)
-	}
-	err = tx.QueryRowContext(ctx, query, args...).Scan(&used)
-	return used, err
+	return userphone.Registered(ctx, tx, phone, lookup, exceptFamilyID)
 }
 
 // Create binds one unambiguous unassigned resident in a single transaction.
 func Create(ctx context.Context, tx *sql.Tx, box *securestore.Box, input Family, residentPhone string) error {
-	lookup, err := userphone.SearchIndex(ctx, tx, box, input.Phone)
-	if err != nil {
-		return err
-	}
-	var duplicate bool
-	err = tx.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM users WHERE
-		    (user_phone_protected=false AND user_phone=?) OR
-		    (user_phone_protected=true AND user_phone_lookup=?))
-		    OR EXISTS(SELECT 1 FROM family WHERE `+userphone.FamilyMatch+`)`,
-		input.Phone, lookup, input.Phone, lookup).Scan(&duplicate)
+	duplicate, err := phoneInUse(ctx, tx, box, input.Phone, nil)
 	if err != nil {
 		return err
 	}

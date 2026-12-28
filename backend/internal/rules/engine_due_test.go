@@ -140,7 +140,7 @@ func TestRuleTaskFutureSampleAndOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	future := now.Add(10 * time.Second)
-	save(t, p, health.Sample{RecordID: "future", Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Start: future, End: future, Version: 1, Value: health.Number(150)})
+	save(t, p, health.Sample{RecordID: "future", Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Start: future, End: future, Version: 1, Value: new(float64(150))})
 	if _, err := p.ExecContext(ctx, "UPDATE rule_task SET due_at=? WHERE device_id=1", now); err != nil {
 		t.Fatal(err)
 	}

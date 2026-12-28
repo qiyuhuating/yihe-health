@@ -82,9 +82,9 @@ async function loadNotice() {
   try {
     const { data } = await api.post<NoticeDetailResponse>('api/v1/notices/detail', { textId })
     if (disposed || revision !== loadRevision) return
-    if (!data.text || data.text.picId == null) throw new Error('missing notice')
+    if (data.text?.picId == null) throw new Error('missing notice')
     form.value = { title: data.text.title || '', textMain: data.text.textMain || '' }
-    attachments.value = (data.pics || []).map((pic, index) => ({
+    attachments.value = (data.pics ?? []).map((pic, index) => ({
       uid: -(index + 1), name: pic.picName,
       url: noticeImageUrl(pic.picName), status: 'success' as const
     }))
@@ -115,7 +115,7 @@ function beforeUpload(file: File) {
 function filesChanged(_file: UploadFile, files: UploadFiles) { attachments.value = files }
 function filesRemoved(_file: UploadFile, files: UploadFiles) { attachments.value = files }
 function uploadSuccess(response: { returnCode?: string; filename?: string } | null, file: UploadFile, files: UploadFiles) {
-  if (!response || response.returnCode !== '1111' || !response.filename) {
+  if (response?.returnCode !== '1111' || !response.filename) {
     file.status = 'fail'
     ElMessage.error(apiErrorMessage({ cause: response }, '图片未能上传，请删除后重试'))
   } else file.name = response.filename

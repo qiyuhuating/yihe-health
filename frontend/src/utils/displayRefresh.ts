@@ -43,7 +43,7 @@ export function sampleWebViewHz(signal: AbortSignal): Promise<number | null> {
     function onVisibility() { if (document.hidden) finish(null) }
     function step(timestamp: number) {
       if (settled) return
-      if (first === undefined) first = timestamp
+      first ??= timestamp
       if (previous !== undefined) intervals.push(timestamp - previous)
       previous = timestamp
       if (timestamp - first >= 650) {

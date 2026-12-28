@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,7 +61,7 @@ func TestHTTPBatchLatencyAB(t *testing.T) {
 	send := func(worker, version int) (time.Duration, error) {
 		samples := make([]health.Sample, size)
 		for i := range samples {
-			samples[i] = health.Sample{RecordID: fmt.Sprintf("lat-%d-%d", worker, i), Source: "synthetic", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: int64(version), Metadata: metadata}
+			samples[i] = health.Sample{RecordID: fmt.Sprintf("lat-%d-%d", worker, i), Source: "synthetic", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: int64(version), Metadata: metadata}
 		}
 		body, err := json.Marshal(map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": samples})
 		if err != nil {
@@ -95,7 +95,7 @@ func TestHTTPBatchLatencyAB(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	failures := make(chan error, workers)
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
@@ -116,7 +116,7 @@ func TestHTTPBatchLatencyAB(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	durations := make([]time.Duration, requests)
 	start := time.Now()
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
@@ -147,7 +147,7 @@ func TestHTTPBatchLatencyAB(t *testing.T) {
 	if samples != workers*size || events != (warmup*workers+requests)*size {
 		t.Fatalf("persisted samples=%d events=%d", samples, events)
 	}
-	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	slices.Sort(durations)
 	percentile := func(p int) float64 { return float64(durations[(requests*p+99)/100-1]) / float64(time.Millisecond) }
 	result := map[string]any{"variant": os.Getenv("PERF_AB_VARIANT"), "kind": "loopback-http-handler-real-mysql", "go": runtime.Version(), "gomaxprocs": runtime.GOMAXPROCS(0), "workers": workers, "metadata_bytes": metadataBytes, "requests": requests, "samples_per_request": size, "errors": 0, "elapsed_ms": float64(elapsed) / float64(time.Millisecond), "requests_per_second": float64(requests) / elapsed.Seconds(), "p50_ms": percentile(50), "p95_ms": percentile(95), "p99_ms": percentile(99), "max_ms": float64(durations[len(durations)-1]) / float64(time.Millisecond), "allocated_bytes_per_request": (after.TotalAlloc - before.TotalAlloc) / uint64(requests), "gc_cycles": after.NumGC - before.NumGC, "persisted_samples": samples, "persisted_events": events}
 	data, err := json.Marshal(result)

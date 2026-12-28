@@ -107,10 +107,7 @@ func backfillFamilyOne(ctx context.Context, database *sql.DB, box *securestore.B
 	if err != nil {
 		return false, errors.New("family phone or lookup key requires correction before backfill")
 	}
-	var conflict bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE
- (user_phone_protected=false AND user_phone=?) OR (user_phone_protected=true AND user_phone_lookup=?))
- OR EXISTS(SELECT 1 FROM family WHERE `+FamilyMatch+` AND family_id<>?)`, phone, lookup, phone, lookup, id).Scan(&conflict)
+	conflict, err := Registered(ctx, tx, phone, lookup, &id)
 	if err != nil || conflict {
 		return false, errors.New("family phone conflicts with another account or uniqueness cannot be verified")
 	}

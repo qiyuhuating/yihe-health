@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -54,10 +54,8 @@ func TestMySQLIdleConnectionRetentionAB(t *testing.T) {
 			samples := make(chan time.Duration, concurrency)
 			failures := make(chan error, concurrency)
 			var done sync.WaitGroup
-			for i := 0; i < concurrency; i++ {
-				done.Add(1)
-				go func() {
-					defer done.Done()
+			for range concurrency {
+				done.Go(func() {
 					<-ready
 					start := time.Now()
 					var revision int64
@@ -71,7 +69,7 @@ func TestMySQLIdleConnectionRetentionAB(t *testing.T) {
 						return
 					}
 					samples <- time.Since(start)
-				}()
+				})
 			}
 			close(ready)
 			done.Wait()
@@ -90,12 +88,9 @@ func TestMySQLIdleConnectionRetentionAB(t *testing.T) {
 		if len(latencies) != measuredBursts*concurrency {
 			t.Fatalf("retention %d: got %d samples", idleLimit, len(latencies))
 		}
-		sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
+		slices.Sort(latencies)
 		percentile := func(n int) float64 {
-			i := (len(latencies)*n+99)/100 - 1
-			if i < 0 {
-				i = 0
-			}
+			i := max((len(latencies)*n+99)/100-1, 0)
 			return float64(latencies[i].Microseconds()) / 1000
 		}
 		after := sqlDB.Stats()

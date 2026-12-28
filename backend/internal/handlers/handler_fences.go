@@ -45,7 +45,7 @@ func (h *Handler) fenceSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	d, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, req.DeviceID))
+	d, err := devicerepo.LockDeviceRecord(ctx, tx, req.DeviceID)
 	if isNotFound(err) {
 		response.JSON(w, 404, map[string]any{"message": "设备不存在"})
 		return

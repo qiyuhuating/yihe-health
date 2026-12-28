@@ -88,10 +88,7 @@ func convertNotes(ctx context.Context, database *sql.DB, box *securestore.Box, l
 		updateSQL := fmt.Sprintf("UPDATE %s SET %s=? WHERE id=? AND BINARY %s = BINARY ?",
 			target.table, target.column, target.column)
 		for budget > 0 {
-			batchSize := budget
-			if batchSize > 64 {
-				batchSize = 64
-			}
+			batchSize := min(budget, 64)
 			rows, err := database.QueryContext(ctx, selectSQL, lastID, securestore.Prefix+"%", batchSize)
 			if err != nil {
 				return fmt.Errorf("%s read failed: %w", target.table, err)

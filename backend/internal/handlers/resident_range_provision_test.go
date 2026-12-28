@@ -34,7 +34,7 @@ func TestResidentProvisionedRangeFirstWriteBypassesGlobalLock(t *testing.T) {
 	}
 	defer tx.Rollback()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	batch, err := health.PrepareBatch([]health.Sample{{RecordID: "first", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: health.Number(70), Start: at, End: at, Version: 1}})
+	batch, err := health.PrepareBatch([]health.Sample{{RecordID: "first", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

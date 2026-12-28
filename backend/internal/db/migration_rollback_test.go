@@ -5,7 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -54,7 +54,7 @@ func TestMigrationRollbackPairs(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := string(data)
-		for _, line := range strings.Split(body, "\n") {
+		for line := range strings.SplitSeq(body, "\n") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "--") && strings.Contains(trimmed, ";") {
 				t.Errorf("%s: a semicolon inside a comment is split into a statement by MigrateMySQL", fileName)
@@ -89,7 +89,7 @@ func TestMigrationRollbackPairs(t *testing.T) {
 	if len(numbers) == 0 {
 		t.Fatal("no MySQL rollback scripts found")
 	}
-	sort.Ints(numbers)
+	slices.Sort(numbers)
 	lowest := numbers[0]
 	for _, name := range names {
 		n, ok := migrationNumber(path.Base(name))

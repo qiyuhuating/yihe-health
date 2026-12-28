@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,7 +38,7 @@ func dailyBatchFixture(t *testing.T) (*db.Database, *securestore.Box, []string, 
 		}
 		for i := range 64 {
 			at := time.Date(2026, 10, 22+day, 12, 0, i, 0, time.UTC)
-			samples = append(samples, Sample{RecordID: fmt.Sprintf("sample-%d-%d", day, i), Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1})
+			samples = append(samples, Sample{RecordID: fmt.Sprintf("sample-%d-%d", day, i), Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1})
 		}
 	}
 	save := func(samples []Sample) {
@@ -64,7 +64,7 @@ func dailyBatchFixture(t *testing.T) (*db.Database, *securestore.Box, []string, 
 	}
 	correct := func(version int64, value float64) {
 		sample := samples[0]
-		sample.Version, sample.Value = version, Number(value)
+		sample.Version, sample.Value = version, new(value)
 		save([]Sample{sample})
 	}
 	return p, box, ids, correct
@@ -142,7 +142,7 @@ func testDailyBatchPublicationAtomicAndStale(t *testing.T, set bool) {
 	}
 	// Fail the final sorted publication, proving earlier writes roll back.
 	sorted := append([]string(nil), ids...)
-	sort.Strings(sorted)
+	slices.Sort(sorted)
 	if _, err = p.ExecContext(ctx, "CREATE TRIGGER reject_daily_batch BEFORE UPDATE ON metric_daily FOR EACH ROW BEGIN IF OLD.cache_key='"+sorted[3]+"' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reject final publication'; END IF; END"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestDailyBatchCommitAB(t *testing.T) {
 			written += to - from
 			checkDailyBatch(t, p, box, ids, 72)
 		}
-		sort.Float64s(times)
+		slices.Sort(times)
 		var total float64
 		for _, v := range times {
 			total += v

@@ -20,14 +20,6 @@ func Lock(ctx context.Context, tx *sql.Tx, id int64) (Account, error) {
 	return account, err
 }
 
-func ActiveSupervisorsOtherThan(ctx context.Context, tx *sql.Tx, id int64) (int64, error) {
-	var count int64
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u
-	 JOIN care_staff_permission p ON p.admin_id=u.user_id
-	 WHERE u.role='1' AND u.account_status='active' AND p.duty='supervisor' AND u.user_id<>?`, id).Scan(&count)
-	return count, err
-}
-
 func SetStatus(ctx context.Context, tx *sql.Tx, id int64, status string) error {
 	result, err := tx.ExecContext(ctx, "UPDATE users SET account_status=? WHERE user_id=? AND role='1'", status, id)
 	if err != nil {
@@ -41,9 +33,4 @@ func SetStatus(ctx context.Context, tx *sql.Tx, id int64, status string) error {
 		return errors.New("administrator status did not change")
 	}
 	return nil
-}
-
-func RetireDuty(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM care_staff_permission WHERE admin_id=?", id)
-	return err
 }

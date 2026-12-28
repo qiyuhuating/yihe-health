@@ -31,7 +31,7 @@ func TestLongBaselineKeyBoundsSharedPrefixCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range strings.Split(string(rollback), ";") {
+	for statement := range strings.SplitSeq(string(rollback), ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}

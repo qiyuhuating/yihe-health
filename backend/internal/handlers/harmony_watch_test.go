@@ -33,9 +33,9 @@ func TestHarmonyWatchNegotiationAndNativeRoundTrip(t *testing.T) {
 		t.Fatal("platform bypassed credentials")
 	}
 	at := time.Now().UTC().Truncate(time.Second)
-	hr := health.Sample{RecordID: "native-hr", Source: "yihe-harmonyos", SourceDevice: "WATCH001", SourceVersion: "harmonyos-0.2.0", Metric: "heart_rate", Unit: "count/min", Value: health.Number(73), Start: at, End: at, Semantics: "instant", Version: 1, Metadata: map[string]string{"simulated": "false", "timestampBasis": "app-received", "sensorTimestamp": "1000000000"}}
+	hr := health.Sample{RecordID: "native-hr", Source: "yihe-harmonyos", SourceDevice: "WATCH001", SourceVersion: "harmonyos-0.2.0", Metric: "heart_rate", Unit: "count/min", Value: new(float64(73)), Start: at, End: at, Semantics: "instant", Version: 1, Metadata: map[string]string{"simulated": "false", "timestampBasis": "app-received", "sensorTimestamp": "1000000000"}}
 	steps := hr
-	steps.RecordID, steps.Metric, steps.Unit, steps.Value, steps.Semantics, steps.Start = "native-steps", "steps", "count", health.Number(5), "interval", at.Add(-time.Minute)
+	steps.RecordID, steps.Metric, steps.Unit, steps.Value, steps.Semantics, steps.Start = "native-steps", "steps", "count", new(float64(5)), "interval", at.Add(-time.Minute)
 	batch := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{hr, steps}}
 	if out := api(t, h.healthBatch, batch); out["accepted"] != float64(2) {
 		t.Fatal(out)

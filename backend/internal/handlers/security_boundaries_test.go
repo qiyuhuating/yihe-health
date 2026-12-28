@@ -36,7 +36,7 @@ func TestLoginAuditBoundarySharedAcrossReplicasAndIPs(t *testing.T) {
 	if !b.loginAllowed(w, r, "13800000001") {
 		t.Fatal("paired-IP accounting is not using trusted client address")
 	}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		r.Header.Set("X-Forwarded-For", "192.0.2.1")
 		r.RemoteAddr = fmt.Sprintf("198.51.100.%d:42", i+1)
 		if err := a.loginAudit(r, "13800000001", "", 0, "invalid_credentials"); err != nil {

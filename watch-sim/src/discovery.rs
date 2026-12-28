@@ -26,10 +26,10 @@ pub struct Discovery {
 
 /// 记录文件所在目录，优先 `YIHE_USER_DATA`，否则 `%APPDATA%\颐和`。
 pub fn data_dir() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("YIHE_USER_DATA") {
-        if !dir.trim().is_empty() {
-            return Some(PathBuf::from(dir));
-        }
+    if let Ok(dir) = std::env::var("YIHE_USER_DATA")
+        && !dir.trim().is_empty()
+    {
+        return Some(PathBuf::from(dir));
     }
     let appdata = std::env::var("APPDATA").ok()?;
     Some(Path::new(&appdata).join("颐和"))

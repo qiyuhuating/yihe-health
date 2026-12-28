@@ -7,7 +7,7 @@ export interface DeviceSignature { timestamp: string; nonce: string; signature: 
 // Matches the existing Go device signature protocol. Each transport attempt gets
 // a fresh nonce; durable health/SOS IDs are independent of transport signatures.
 export class DeviceSigner {
-  private encoder: util.TextEncoder = new util.TextEncoder();
+  private readonly encoder: util.TextEncoder = new util.TextEncoder();
   private hex(bytes: Uint8Array): string {
     let result = '';
     for (const byte of bytes) { result += byte.toString(16).padStart(2, '0'); }
@@ -44,7 +44,7 @@ export class DeviceSigner {
       await mac.update({ data: this.encoder.encodeInto(deviceNo.trim().toUpperCase() + ':' + timestamp + ':' + nonce + ':' + this.hex(hash)) });
       const signature = (await mac.doFinal()).data;
       if (signature.length !== 32) { throw new Error('Invalid HMAC result'); }
-      return { timestamp: timestamp, nonce: nonce, signature: this.hex(signature) };
+      return { timestamp, nonce, signature: this.hex(signature) };
     } catch (error) {
       throw new DeviceRequestError('SIGNING_UNAVAILABLE', '系统安全签名失败，未发送请求，记录保留；请检查设备时间与系统能力');
     } finally {

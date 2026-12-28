@@ -34,7 +34,7 @@ type DeviceRecord struct {
 	HandledSeq    int
 }
 
-func ScanDeviceRecord(row *sql.Row) (*DeviceRecord, error) {
+func scanDeviceRecord(row *sql.Row) (*DeviceRecord, error) {
 	var d DeviceRecord
 	if err := row.Scan(&d.ID, &d.No, &d.Secret, &d.Alias, &d.Model, &d.AppVersion,
 		&d.Battery, &d.OldID, &d.FamilyID, &d.Status, &d.BindTime, &d.LastTime,
@@ -46,9 +46,15 @@ func ScanDeviceRecord(row *sql.Row) (*DeviceRecord, error) {
 }
 
 func FindDeviceByNo(ctx context.Context, store db.RowQuerier, number string) (*DeviceRecord, error) {
-	return ScanDeviceRecord(store.QueryRowContext(ctx, "SELECT "+deviceRecordColumns+" FROM device WHERE device_no=?", number))
+	return scanDeviceRecord(store.QueryRowContext(ctx, "SELECT "+deviceRecordColumns+" FROM device WHERE device_no=?", number))
 }
 
 func FindDeviceByID(ctx context.Context, store db.RowQuerier, id int64) (*DeviceRecord, error) {
-	return ScanDeviceRecord(store.QueryRowContext(ctx, "SELECT "+deviceRecordColumns+" FROM device WHERE device_id=?", id))
+	return scanDeviceRecord(store.QueryRowContext(ctx, "SELECT "+deviceRecordColumns+" FROM device WHERE device_id=?", id))
+}
+
+// LockDeviceRecord reads the complete device snapshot under a row lock.
+// Callers acquire any required resident lock first and own the transaction.
+func LockDeviceRecord(ctx context.Context, tx *sql.Tx, deviceID int64) (*DeviceRecord, error) {
+	return scanDeviceRecord(tx.QueryRowContext(ctx, `SELECT `+deviceRecordColumns+` FROM device WHERE device_id=? FOR UPDATE`, deviceID))
 }

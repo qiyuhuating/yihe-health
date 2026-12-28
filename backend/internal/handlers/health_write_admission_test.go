@@ -507,13 +507,13 @@ func TestSOSPriorityBeginRetriesOnlyBadConnection(t *testing.T) {
 				t.Fatalf("begin count=%d err=%v", c.begins, err)
 			}
 			if err == nil {
-				if !a.active["watch"] || c.closed != 1 {
+				if !a.active["watch"].boundary || c.closed != 1 {
 					t.Fatal("claim or discarded connection missing")
 				}
 				tx.Rollback()
 				conn.Close()
 				a.finishTransaction("watch")
-			} else if a.active["watch"] || pool.Stats().InUse != 0 {
+			} else if a.active["watch"].boundary || pool.Stats().InUse != 0 {
 				t.Fatal("failed begin leaked claim or connection")
 			}
 		})
@@ -631,4 +631,30 @@ func TestHealthAdmissionCanceledWaiterDoesNotConsumeHandoff(t *testing.T) {
 		t.Fatal("cancellation leaked domain")
 	}
 	a.release("hot")
+}
+
+// Releasing the physical transaction boundary must not release the owner
+// reservation; a different device may only claim it after projection.
+func TestHealthAdmissionOwnerSurvivesTransactionFinish(t *testing.T) {
+	a := newHealthWriteAdmission()
+	if !a.acquire(t.Context(), "a") || !a.claimOwner(t.Context(), "a", 1) || !a.beginTransaction("a", true) {
+		t.Fatal("initial owner and boundary")
+	}
+	a.finishTransaction("a")
+	a.mu.Lock()
+	slot := a.active["a"]
+	_, reserved := a.owners[1]
+	blocked := !a.tryAcquire("b", 1)
+	a.mu.Unlock()
+	if !slot.hasOwner || slot.owner != 1 || slot.boundary || !reserved || !blocked {
+		t.Fatal("owner reservation lost at transaction finish")
+	}
+	a.release("a")
+	if !a.acquire(t.Context(), "b", 1) {
+		t.Fatal("owner not released")
+	}
+	a.release("b")
+	if len(a.active) != 0 || len(a.owners) != 0 {
+		t.Fatal("owner or device leaked")
+	}
 }

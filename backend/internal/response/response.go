@@ -4,6 +4,7 @@ package response
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 )
 
@@ -15,9 +16,7 @@ const (
 // JSON adds the result envelope without changing endpoint-specific data fields.
 func JSON(w http.ResponseWriter, status int, fields map[string]any) {
 	v := make(map[string]any, len(fields)+3)
-	for key, value := range fields {
-		v[key] = value
-	}
+	maps.Copy(v, fields)
 	if status < 400 && v["returnCode"] != nil && v["returnCode"] != CodeOK {
 		// Preserve legacy 400 semantics, but surface the caller's contradictory
 		// success status so it can be corrected without breaking API clients.

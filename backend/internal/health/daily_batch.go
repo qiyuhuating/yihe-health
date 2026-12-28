@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -33,10 +34,8 @@ func RefreshDailyBatch(ctx context.Context, pool *db.Database, oldID int64, ids 
 		return fmt.Errorf("invalid daily refresh batch")
 	}
 	for i, id := range ids {
-		for _, previous := range ids[:i] {
-			if previous == id {
-				return fmt.Errorf("duplicate daily refresh key")
-			}
+		if slices.Contains(ids[:i], id) {
+			return fmt.Errorf("duplicate daily refresh key")
 		}
 	}
 	if len(ids) == 1 {

@@ -12,7 +12,7 @@ import (
 func TestFastEvidenceEquivalentToCanonical(t *testing.T) {
 	r := rand.New(rand.NewSource(35672))
 	p, in := Default(), benchmarkInput()
-	for i := 0; i < 6000; i++ {
+	for i := range 6000 {
 		source := []string{"", "unicode手表", "quote\"", "\u2028", "<>&", "bad\nvalue", "\\", "watch"}
 		in.Heart.Source = source[i%len(source)]
 		in.Heart.Value = []float64{0, 1e-9, 1e-7, 1e21, 1e35, 0.000001, 0.0000009999, math.MaxFloat64, float64(r.Intn(200))}[i%9]

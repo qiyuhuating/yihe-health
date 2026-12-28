@@ -31,7 +31,7 @@ func TestAggregateStreamingDifferential(t *testing.T) {
 	rng := rand.New(rand.NewSource(1026))
 	from := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
 	for _, scenario := range []string{"instant", "duration", "daily_total", "interval", "sleep"} {
-		for trial := 0; trial < 600; trial++ {
+		for trial := range 600 {
 			samples := make([]Sample, rng.Intn(150))
 			for i := range samples {
 				s := reviewStep(from.Add(time.Duration(rng.Intn(3000))*time.Minute), float64(rng.Intn(10000)))
@@ -42,7 +42,7 @@ func TestAggregateStreamingDifferential(t *testing.T) {
 					s.Metric, s.Unit = "heart_rate", "count/min"
 					// Include non-associative sums, signed zero and nonfinite
 					// values to check the function's existing arithmetic exactly.
-					s.Value = Number([]float64{0, math.Copysign(0, -1), 1e16, -1e16, 1e-15, math.Inf(1), math.NaN()}[rng.Intn(7)])
+					s.Value = new([]float64{0, math.Copysign(0, -1), 1e16, -1e16, 1e-15, math.Inf(1), math.NaN()}[rng.Intn(7)])
 				case "duration":
 					s.Metric, s.Semantics, s.Unit = "sleep_duration", "interval", "min"
 				case "sleep":
@@ -135,7 +135,7 @@ func referenceAggregate(samples []Sample, from, to time.Time) (Statistics, error
 		if s.Semantics == "daily_total" {
 			// Check all earlier observations independently of which snapshot
 			// currently leads its day. Equal instants can use different offsets.
-			for j := 0; j < i; j++ {
+			for j := range i {
 				previous := &samples[j]
 				if !previous.Deleted && previous.Value != nil && s.Start.Equal(previous.Start) && *s.Value != *previous.Value {
 					return out, fmt.Errorf("conflicting daily totals at the same observation time")
@@ -216,7 +216,7 @@ func referenceAggregate(samples []Sample, from, to time.Time) (Statistics, error
 			out.Count++
 		}
 		if out.Count > 0 {
-			out.Total, out.Min, out.Max = Number(total), Number(low), Number(high)
+			out.Total, out.Min, out.Max = new(total), new(low), new(high)
 		}
 		return out, nil
 	}
@@ -231,12 +231,12 @@ func referenceAggregate(samples []Sample, from, to time.Time) (Statistics, error
 			high = v
 		}
 	}
-	out.Min = Number(low)
-	out.Max = Number(high)
+	out.Min = new(low)
+	out.Max = new(high)
 	if first.Semantics == "instant" {
-		out.Mean = Number(total / float64(out.Count))
+		out.Mean = new(total / float64(out.Count))
 	} else {
-		out.Total = Number(total)
+		out.Total = new(total)
 	}
 	return out, nil
 }

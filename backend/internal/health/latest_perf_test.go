@@ -27,7 +27,7 @@ func BenchmarkLatestHistoricalCorrection(b *testing.B) {
 	at := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
 	makeSample := func(i int) Sample {
 		tm := at.Add(time.Duration(i) * time.Second)
-		return Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "synthetic", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: Number(72), Start: tm, End: tm, Version: 1}
+		return Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "synthetic", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: new(float64(72)), Start: tm, End: tm, Version: 1}
 	}
 	save := func(samples []Sample) {
 		batch, err := PrepareBatch(samples)
@@ -82,7 +82,7 @@ func BenchmarkLatestHistoricalCorrection(b *testing.B) {
 	for i := range b.N {
 		s := makeSample(3)
 		s.Version = int64(i) + 2
-		s.Value = Number(float64(60 + i%30))
+		s.Value = new(float64(60 + i%30))
 		save([]Sample{s})
 	}
 	b.StopTimer()

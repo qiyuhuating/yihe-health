@@ -14,7 +14,7 @@ func TestSafeAtGuardPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer syscall.Munmap(memory)
-	for i := 0; i < page; i++ {
+	for i := range page {
 		memory[i] = 'a'
 	}
 	if err := syscall.Mprotect(memory[page:], syscall.PROT_NONE); err != nil {

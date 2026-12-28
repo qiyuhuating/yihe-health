@@ -22,7 +22,7 @@ func TestQueueHasNoHundredMessageDropAndRollsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		if err = EnqueueChannels(ctx, tx, box, "announcement", strconv.Itoa(i), 1, "13800000001", []string{"sms", "in_app"}); err != nil {
 			tx.Rollback()
 			t.Fatal(err)

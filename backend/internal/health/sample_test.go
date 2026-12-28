@@ -7,7 +7,7 @@ import (
 
 func TestNormalizationPreservesMeaning(t *testing.T) {
 	tm := time.Date(2026, 10, 18, 9, 0, 0, 0, time.FixedZone("", 8*3600))
-	s := Sample{RecordID: "1", Source: "watch", SourceDevice: "watch-1", Metric: "sleep_duration", Unit: "h", Value: Number(7), Start: tm, End: tm, Version: 1}
+	s := Sample{RecordID: "1", Source: "watch", SourceDevice: "watch-1", Metric: "sleep_duration", Unit: "h", Value: new(float64(7)), Start: tm, End: tm, Version: 1}
 	n, err := s.Normalize()
 	if err != nil || n.Unit != "min" || *n.Value != 420 || n.Semantics != "daily_total" {
 		t.Fatalf("%+v %v", n, err)
@@ -16,7 +16,7 @@ func TestNormalizationPreservesMeaning(t *testing.T) {
 	if _, err = s.Normalize(); err == nil {
 		t.Fatal("missing measurement accepted as zero")
 	}
-	s.Value = Number(7)
+	s.Value = new(float64(7))
 	s.Unit = "count"
 	if _, err = s.Normalize(); err == nil {
 		t.Fatal("incompatible unit accepted")

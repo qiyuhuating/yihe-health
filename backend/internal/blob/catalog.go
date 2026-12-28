@@ -7,7 +7,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"errors"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,7 +106,7 @@ func (m *Manager) Put(ctx context.Context, key string, data []byte) error {
 // business writer must call it before adding an image reference, in the same tx.
 func (m *Manager) Require(ctx context.Context, tx *sql.Tx, keys []string) error {
 	keys = append([]string(nil), keys...)
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for i, key := range keys {
 		if i > 0 && key == keys[i-1] {
 			continue

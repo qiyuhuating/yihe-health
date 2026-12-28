@@ -25,7 +25,7 @@ func TestHealthProjectionProtectionMySQL(t *testing.T) {
 	admin := session.Principal{Role: auth.RoleAdmin, ID: 11}
 	at := time.Now().UTC().Truncate(24 * time.Hour).Add(-15 * time.Hour)
 	sample := health.Sample{RecordID: "health-legacy", Source: "watch", SourceDevice: "WATCH001",
-		Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: health.Number(70), Start: at, End: at, Version: 1}
+		Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	other := sample
 	other.Source = "watch-alt"
 	upload := func(samples ...health.Sample) {
@@ -52,7 +52,7 @@ func TestHealthProjectionProtectionMySQL(t *testing.T) {
 	}
 	h.Box = old
 	h.healthCache = nil
-	sample.Value, sample.Version = health.Number(80), 2
+	sample.Value, sample.Version = new(float64(80)), 2
 	upload(sample)
 	pending := func() []int {
 		t.Helper()

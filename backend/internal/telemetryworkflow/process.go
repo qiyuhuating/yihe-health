@@ -30,7 +30,7 @@ func ProcessItem(ctx context.Context, tx *sql.Tx, box *securestore.Box, item tel
 	if err != nil {
 		return err
 	}
-	device, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, item.DeviceID))
+	device, err := devicerepo.LockDeviceRecord(ctx, tx, item.DeviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return telemetryrepo.MarkDurableStale(ctx, tx, item.ID, "device removed")
 	}

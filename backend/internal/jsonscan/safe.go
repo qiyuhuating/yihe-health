@@ -5,7 +5,7 @@ package jsonscan
 // escaping rules for control, non-ASCII, quote, backslash and HTML-sensitive bytes.
 var needsEscape = func() [256]uint8 {
 	var table [256]uint8
-	for i := 0; i < 0x20; i++ {
+	for i := range 0x20 {
 		table[i] = 1
 	}
 	for i := 0x80; i < 256; i++ {

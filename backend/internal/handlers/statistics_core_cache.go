@@ -245,7 +245,7 @@ func (c *coreCache) mayAdvance(key coreKey, before int64, now time.Time) bool {
 
 // advanceCoreAfterCommit transfers an immutable normalized batch to a bounded
 // best-effort queue. The caller enqueues before releasing the owner domain.
-func (h *Handler) advanceCoreAfterCommit(o health.Owner, batch *health.PreparedBatch, samples []health.Sample) {
+func (h *Handler) advanceCoreAfterCommit(o health.Owner, batch *health.PreparedBatch) {
 	if h.healthCache == nil || h.healthCache.core == nil {
 		return
 	}
@@ -257,8 +257,8 @@ func (h *Handler) advanceCoreAfterCommit(o health.Owner, batch *health.PreparedB
 	now := time.Now()
 	seen := make(map[coreKey]struct{}, 1)
 	var keys []coreKey
-	for _, sample := range samples {
-		key := coreKey{o.OldID, sample.Source, sample.SourceDevice}
+	for source, device := range batch.StatisticsProjectionSources {
+		key := coreKey{o.OldID, source, device}
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -346,9 +346,12 @@ func applyCoreChanges(s *coreSeries, revision int64, changes []health.Record, no
 	if len(updated) == 0 {
 		return &next
 	}
-	changedPoints := make([]corePoint, 0, len(updated))
+	var changedPoints []corePoint
 	for _, point := range updated {
 		if point.id != "" {
+			if changedPoints == nil {
+				changedPoints = make([]corePoint, 0, len(updated))
+			}
 			changedPoints = append(changedPoints, point)
 		}
 	}

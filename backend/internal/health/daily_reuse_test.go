@@ -30,7 +30,7 @@ func TestDailyReuseProtectedRows(t *testing.T) {
 	at := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	save := func(key string, value float64, b *securestore.Box) {
 		t.Helper()
-		sample := Sample{RecordID: key, Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: Number(value), Start: at, End: at, Version: 1}
+		sample := Sample{RecordID: key, Source: k.Source, SourceDevice: k.SourceDevice, Metric: k.Metric, Semantics: k.Semantics, Unit: "count/min", Value: new(value), Start: at, End: at, Version: 1}
 		batch, err := PrepareBatch([]Sample{sample})
 		if err != nil {
 			t.Fatal(err)

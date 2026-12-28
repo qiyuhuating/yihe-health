@@ -29,7 +29,7 @@ func BenchmarkApplyCoreChanges(b *testing.B) {
 				id = fmt.Sprintf("%064x", n+i)
 				at = from.Add(2*n*time.Second + time.Duration(i)*time.Second)
 			}
-			changes[i] = health.Record{SampleID: id, OldID: 1, Revision: int64(n + i + 1), Sample: health.Sample{Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Start: at, Value: health.Number(78)}}
+			changes[i] = health.Record{SampleID: id, OldID: 1, Revision: int64(n + i + 1), Sample: health.Sample{Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Start: at, Value: new(float64(78))}}
 		}
 		b.Run(scenario, func(b *testing.B) {
 			b.ReportAllocs()

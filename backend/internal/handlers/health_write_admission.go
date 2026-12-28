@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,33 +34,34 @@ type healthWriteWaiter struct {
 	result                            *healthGroupResult
 }
 
+// A slot owns the local device reservation and optional owner domain.
+type healthWriteSlot struct {
+	owner              int64
+	hasOwner, boundary bool
+}
+
 type healthWriteAdmission struct {
-	mu                 sync.Mutex
-	active             map[string]bool
-	owners             map[int64]struct{}
-	domains            map[string]int64
-	urgent             map[string]int
-	activeSOS          map[string]struct{}
-	activeSOSOwners    map[int64]struct{}
-	urgentCount        int
-	limit              int
-	urgentLimit        int
-	waiting            chan struct{}
-	waiters            []*healthWriteWaiter
-	changed            chan struct{}
-	groupBudget        healthGroupBudget
-	transactionLimit   int
-	transactionPermits map[string]struct{}
-	transactionWaiters []*healthStartWaiter
+	mu              sync.Mutex
+	active          map[string]healthWriteSlot
+	owners          map[int64]struct{}
+	urgent          map[string]int
+	activeSOS       map[string]struct{}
+	activeSOSOwners map[int64]struct{}
+	urgentCount     int
+	limit           int
+	urgentLimit     int
+	waiting         chan struct{}
+	waiters         []*healthWriteWaiter
+	changed         chan struct{}
+	groupBudget     healthGroupBudget
 }
 
 func newHealthWriteAdmission() healthWriteAdmission {
 	return healthWriteAdmission{
 		limit:           healthWriteConcurrency,
 		urgentLimit:     healthWriteUrgentConcurrency,
-		active:          make(map[string]bool, healthWriteConcurrency),
+		active:          make(map[string]healthWriteSlot, healthWriteConcurrency),
 		owners:          make(map[int64]struct{}, healthWriteConcurrency),
-		domains:         make(map[string]int64, healthWriteConcurrency),
 		urgent:          make(map[string]int),
 		activeSOS:       make(map[string]struct{}),
 		activeSOSOwners: make(map[int64]struct{}),
@@ -81,14 +83,15 @@ func (a *healthWriteAdmission) tryAcquire(device string, owner ...int64) bool {
 	if _, busy := a.active[device]; busy {
 		return false
 	}
+	slot := healthWriteSlot{}
 	if len(owner) != 0 {
 		if _, busy := a.owners[owner[0]]; busy {
 			return false
 		}
 		a.owners[owner[0]] = struct{}{}
-		a.domains[device] = owner[0]
+		slot.owner, slot.hasOwner = owner[0], true
 	}
-	a.active[device] = false
+	a.active[device] = slot
 	return true
 }
 
@@ -172,13 +175,8 @@ func (a *healthWriteAdmission) acquireUpload(ctx context.Context, device string,
 		a.releaseLocked(device)
 		a.signalLocked()
 	} else {
-		for i, pending := range a.waiters {
-			if pending == w {
-				copy(a.waiters[i:], a.waiters[i+1:])
-				a.waiters[len(a.waiters)-1] = nil
-				a.waiters = a.waiters[:len(a.waiters)-1]
-				break
-			}
+		if i := slices.Index(a.waiters, w); i >= 0 {
+			a.waiters = slices.Delete(a.waiters, i, i+1)
 		}
 	}
 	a.mu.Unlock()
@@ -191,11 +189,13 @@ func (a *healthWriteAdmission) claimOwner(ctx context.Context, device string, ow
 	a.mu.Lock()
 	if _, busy := a.owners[owner]; !busy && ctx.Err() == nil {
 		a.owners[owner] = struct{}{}
-		a.domains[device] = owner
+		slot := a.active[device]
+		slot.owner, slot.hasOwner = owner, true
+		a.active[device] = slot
 		a.mu.Unlock()
 		return true
 	}
-	delete(a.active, device)
+	a.releaseLocked(device)
 	a.signalLocked()
 	a.mu.Unlock()
 	return a.acquire(ctx, device, owner)
@@ -212,13 +212,10 @@ func (a *healthWriteAdmission) prioritizeSOS(ctx context.Context, device string,
 	a.mu.Lock()
 	a.urgent[device]++
 	a.urgentCount++
-	if a.transactionLimit > 0 {
-		a.signalLocked()
-	}
 	for {
 		_, sosActive := a.activeSOS[device]
 		_, ownerActive := a.activeSOSOwners[owner]
-		if !a.active[device] && !sosActive && !ownerActive {
+		if !a.active[device].boundary && !sosActive && !ownerActive {
 			a.activeSOS[device] = struct{}{}
 			a.activeSOSOwners[owner] = struct{}{}
 			a.mu.Unlock()
@@ -252,7 +249,9 @@ func (a *healthWriteAdmission) beginTransaction(device string, lockDevice bool) 
 	if a.urgent[device] != 0 {
 		return false
 	}
-	a.active[device] = lockDevice
+	slot := a.active[device]
+	slot.boundary = lockDevice
+	a.active[device] = slot
 	return true
 }
 
@@ -264,29 +263,14 @@ var errHealthWriteBusy = errors.New("health write deferred for SOS")
 func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB, device string, lateDeviceLock bool) (*sql.Tx, *sql.Conn, error) {
 	trace := observability.TransactionTraceFrom(ctx)
 	for attempt := 0; ; attempt++ {
-		gated := a.transactionLimit > 0 && !lateDeviceLock
-		if gated {
-			start := trace.Start()
-			admitted := a.reserveHealthStart(ctx, device)
-			trace.End("health_transaction_start", start)
-			if !admitted {
-				return nil, nil, errHealthWriteBusy
-			}
-		}
 		start := trace.Start()
 		conn, err := pool.Conn(ctx)
 		trace.End("connection", start)
 		if err != nil {
-			if gated {
-				a.finishTransaction(device)
-			}
 			return nil, nil, err
 		}
 		if !a.beginTransaction(device, !lateDeviceLock) {
 			conn.Close()
-			if gated {
-				a.finishTransaction(device)
-			}
 			return nil, nil, errHealthWriteBusy
 		}
 		start = trace.Start()
@@ -305,8 +289,9 @@ func (a *healthWriteAdmission) beginPriorityTx(ctx context.Context, pool *sql.DB
 
 func (a *healthWriteAdmission) finishTransaction(device string) {
 	a.mu.Lock()
-	a.active[device] = false
-	delete(a.transactionPermits, device)
+	slot := a.active[device]
+	slot.boundary = false
+	a.active[device] = slot
 	a.signalLocked()
 	a.mu.Unlock()
 }
@@ -335,16 +320,14 @@ func (a *healthWriteAdmission) release(device string) {
 }
 
 func (a *healthWriteAdmission) releaseLocked(device string) {
+	slot := a.active[device]
 	delete(a.active, device)
-	delete(a.transactionPermits, device)
-	if owner, ok := a.domains[device]; ok {
-		delete(a.owners, owner)
-		delete(a.domains, device)
+	if slot.hasOwner {
+		delete(a.owners, slot.owner)
 	}
 }
 
 func (a *healthWriteAdmission) signalLocked() {
-	a.dispatchHealthStartsLocked()
 	a.dispatchLocked()
 	if a.changed != nil {
 		close(a.changed)

@@ -27,6 +27,21 @@ class GateTest(unittest.TestCase):
             self.assertFalse(gate.inspect_probe(f,3,True)["pass_probe"])
             with self.assertRaisesRegex(ValueError,"not adjacent"):
                 gate.inspect_probe(f,20,True)
+    def test_native_stability_rejects_log_tail_variation(self):
+        arms=[dict(name=f"A{i}",commit_p99_ms=16,redo_sync_p99_ms=2,
+                   binlog_sync_p99_ms=2,health_queue_drops=0,sos_queue_drops=0,
+                   rejected=0,sos_p99_ms=20,pre=dict(p99_ms=3,max_ms=5),
+                   post=dict(p99_ms=3,max_ms=5)) for i in range(1,5)]
+        r=gate.native_stability(arms)
+        self.assertTrue(r["stability_checks_pass"])
+        self.assertFalse(r["comparison_eligible"])
+        arms[-1]["redo_sync_p99_ms"]=6
+        arms[-1]["sos_queue_drops"]=1
+        r=gate.native_stability(arms)
+        self.assertFalse(r["stability_checks_pass"])
+        self.assertEqual(r["ratios"]["redo_sync_p99_ms"],3)
+        self.assertEqual(len(r["reasons"]),2)
+
     def test_guest_counter_reset(self):
         with tempfile.TemporaryDirectory() as tmp:
             a,b=Path(tmp)/"a",Path(tmp)/"b"

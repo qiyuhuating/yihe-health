@@ -250,29 +250,29 @@ fn run() -> Result<(), String> {
             day = now / 86400;
         }
         let v = physio.tick(c.interval as f64, scene.targets());
-        if let Some(session) = session.as_mut() {
-            if last_heartbeat.elapsed() >= Duration::from_secs(60) {
-                match session.heartbeat(v.battery) {
-                    Ok(heartbeat) => {
-                        if heartbeat.epoch_changed
-                            && (!pending_falls.is_empty() || pending_sos.is_some())
-                        {
-                            return Err("绑定版本已改变，停止发送旧绑定的待确认事件".into());
-                        }
-                        if !session.is_bound() {
-                            return Err("设备绑定已解除，停止上报".into());
-                        }
-                        last_heartbeat = std::time::Instant::now();
-                    }
-                    Err(e)
-                        if !once
-                            && e.retryable()
-                            && (!pending_falls.is_empty() || pending_sos.is_some()) =>
+        if let Some(session) = session.as_mut()
+            && last_heartbeat.elapsed() >= Duration::from_secs(60)
+        {
+            match session.heartbeat(v.battery) {
+                Ok(heartbeat) => {
+                    if heartbeat.epoch_changed
+                        && (!pending_falls.is_empty() || pending_sos.is_some())
                     {
-                        eprintln!("{}，待确认事件保留，下一拍重试心跳", e.message());
+                        return Err("绑定版本已改变，停止发送旧绑定的待确认事件".into());
                     }
-                    Err(e) => return Err(e.message()),
+                    if !session.is_bound() {
+                        return Err("设备绑定已解除，停止上报".into());
+                    }
+                    last_heartbeat = std::time::Instant::now();
                 }
+                Err(e)
+                    if !once
+                        && e.retryable()
+                        && (!pending_falls.is_empty() || pending_sos.is_some()) =>
+                {
+                    eprintln!("{}，待确认事件保留，下一拍重试心跳", e.message());
+                }
+                Err(e) => return Err(e.message()),
             }
         }
         // Online reports use the server wall clock; local exports retain their own time.
@@ -322,22 +322,21 @@ fn run() -> Result<(), String> {
         }
         // Only the explicit pre-transaction admission rejection is retried here.
         // Keep the original sample IDs; never create a second batch while pending.
-        if let Some(session) = session.as_mut() {
-            if !session.queue().is_empty()
-                && pending_falls.is_empty()
-                && pending_sos.is_none()
-                && std::time::Instant::now() >= health_retry_at
-            {
-                match session.flush() {
-                    Ok(_) => {}
-                    Err(e) if e.is_health_write_busy() && !once => {
-                        health_retry_at = std::time::Instant::now()
-                            + Duration::from_millis(
-                                1000 + (uuid::Uuid::new_v4().as_u128() % 4001) as u64,
-                            );
-                    }
-                    Err(e) => return Err(e.message()),
+        if let Some(session) = session.as_mut()
+            && !session.queue().is_empty()
+            && pending_falls.is_empty()
+            && pending_sos.is_none()
+            && std::time::Instant::now() >= health_retry_at
+        {
+            match session.flush() {
+                Ok(_) => {}
+                Err(e) if e.is_health_write_busy() && !once => {
+                    health_retry_at = std::time::Instant::now()
+                        + Duration::from_millis(
+                            1000 + (uuid::Uuid::new_v4().as_u128() % 4001) as u64,
+                        );
                 }
+                Err(e) => return Err(e.message()),
             }
         }
         if c.health_samples

@@ -26,14 +26,14 @@ func TestHealthVersionsCursorAndIsolation(t *testing.T) {
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	tm := time.Date(2026, 10, 18, 9, 0, 0, 0, time.FixedZone("", 8*3600))
-	s := health.Sample{RecordID: "point-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: tm, End: tm, Version: 1}
+	s := health.Sample{RecordID: "point-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: tm, End: tm, Version: 1}
 	req := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}}
 	api(t, h.healthBatch, req)
 	out := api(t, h.healthBatch, req)
 	if out["duplicates"] != float64(1) {
 		t.Fatal(out)
 	}
-	s.Value = health.Number(73)
+	s.Value = new(float64(73))
 	req["samples"] = []health.Sample{s}
 	if w := callAPI(h.healthBatch, req); w.Code != 409 {
 		t.Fatalf("same-version conflict %d", w.Code)
@@ -82,7 +82,7 @@ func TestHealthVersionsCursorAndIsolation(t *testing.T) {
 	newSample.RecordID = "should-rollback"
 	newSample.Version = 1
 	newSample.Deleted = false
-	s.Value = health.Number(100)
+	s.Value = new(float64(100))
 	req["samples"] = []health.Sample{newSample, s}
 	if w := callAPI(h.healthBatch, req); w.Code != 409 {
 		t.Fatal(w.Code)
@@ -98,7 +98,7 @@ func TestHealthWriteCursorFollowsCommitOrder(t *testing.T) {
 	seedDevice(t, pool)
 	ctx := context.Background()
 	tm := time.Now().UTC()
-	s := health.Sample{RecordID: "first", Source: "test", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: tm, End: tm, Version: 1}
+	s := health.Sample{RecordID: "first", Source: "test", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: tm, End: tm, Version: 1}
 	tx1, err := pool.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestHealthRoutesKeepAuthenticationAndCSRF(t *testing.T) {
 		}
 	}
 	tm := time.Now().UTC()
-	s := health.Sample{RecordID: "hardware", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: tm, End: tm, Version: 1}
+	s := health.Sample{RecordID: "hardware", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: tm, End: tm, Version: 1}
 	b, _ := json.Marshal(map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}})
 	r := httptest.NewRequest("POST", "/api/v1/device/healthBatch", strings.NewReader(string(b)))
 	w := httptest.NewRecorder()
@@ -176,7 +176,7 @@ func TestHealthBindingEpochAndStatistics(t *testing.T) {
 	seedDevice(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "point", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "point", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	req := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}}
 	api(t, h.healthBatch, req)
 	admin := withHealthPrincipal(h, session.Principal{Role: "ADMIN", ID: 11}, h.healthStatistics)
@@ -221,7 +221,7 @@ func TestHealthBadSecretDoesNotWaitForClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC()
-	s := health.Sample{RecordID: "point", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "point", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	b, _ := json.Marshal(map[string]any{"deviceNo": "WATCH001", "secret": "incorrect", "bindingVersion": 1, "samples": []health.Sample{s}})
 	r := httptest.NewRequest("POST", "/api/v1/device/healthBatch", strings.NewReader(string(b))).WithContext(ctx)
 	w := httptest.NewRecorder()

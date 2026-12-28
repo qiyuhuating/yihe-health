@@ -185,8 +185,7 @@ func internalError(w http.ResponseWriter, err error) bool {
 
 func logInternalError(err error) string {
 	reference := ref()
-	var dbErr *mysqlDriver.MySQLError
-	if errors.As(err, &dbErr) {
+	if dbErr, ok := errors.AsType[*mysqlDriver.MySQLError](err); ok {
 		log.Printf("internal error ref=%s mysql_code=%d", reference, dbErr.Number)
 	} else {
 		log.Printf("internal error ref=%s type=%T", reference, err)

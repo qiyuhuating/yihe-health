@@ -3,6 +3,7 @@ package rules
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -12,7 +13,7 @@ import (
 func TestCompactMatchesLegacyResultsAndEvidence(t *testing.T) {
 	r := rand.New(rand.NewSource(10923))
 	const cases = 5000
-	for i := 0; i < cases; i++ {
+	for i := range cases {
 		p := Default()
 		if i%7 == 0 {
 			p.Enabled = false
@@ -66,9 +67,7 @@ func TestCompactMatchesLegacyResultsAndEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := make(map[string]any, len(want[j].Evidence)+5)
-			for k, v := range want[j].Evidence {
-				m[k] = v
-			}
+			maps.Copy(m, want[j].Evidence)
 			m["breach"] = c.Breach
 			m["streak"] = streak
 			m["required"] = c.Required

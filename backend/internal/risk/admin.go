@@ -425,10 +425,7 @@ func (m *Manager) History(limit int) ([]Event, []Rule) {
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
-	from := len(m.events) - limit
-	if from < 0 {
-		from = 0
-	}
+	from := max(len(m.events)-limit, 0)
 	events := make([]Event, len(m.events)-from)
 	for i := range events {
 		events[i] = m.events[len(m.events)-i-1]

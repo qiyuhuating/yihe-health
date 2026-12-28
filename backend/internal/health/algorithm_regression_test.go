@@ -6,7 +6,7 @@ import (
 )
 
 func reviewStep(at time.Time, v float64) Sample {
-	return Sample{Metric: "steps", Source: "watch", SourceDevice: "A", Semantics: "daily_total", Unit: "count", Value: Number(v), Start: at, End: at}
+	return Sample{Metric: "steps", Source: "watch", SourceDevice: "A", Semantics: "daily_total", Unit: "count", Value: new(v), Start: at, End: at}
 }
 func TestAlgorithmMultiDayTotals(t *testing.T) {
 	from := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
@@ -120,7 +120,7 @@ func TestIntervalStepsPartitionConservation(t *testing.T) {
 		s.Semantics = "interval"
 		s.End = start.Add(101 * time.Nanosecond)
 		sum := 0.0
-		for i := 0; i < 101; i++ {
+		for i := range 101 {
 			v, err := IntervalSteps(s, start.Add(time.Duration(i)), start.Add(time.Duration(i+1)))
 			if err != nil {
 				t.Fatal(err)
@@ -138,12 +138,12 @@ func TestIntervalStepsRejectUnsafeInputs(t *testing.T) {
 	s.Semantics = "interval"
 	s.End = start.Add(time.Second)
 	for _, value := range []float64{-1, 0.5, 9007199254740992} {
-		s.Value = Number(value)
+		s.Value = new(value)
 		if _, err := IntervalSteps(s, start, s.End); err == nil {
 			t.Fatalf("accepted unsafe value%v", value)
 		}
 	}
-	s.Value = Number(1)
+	s.Value = new(float64(1))
 	for _, end := range []time.Time{start, start.Add(-time.Second), start.AddDate(300, 0, 0)} {
 		s.End = end
 		if _, err := IntervalSteps(s, start, start.Add(time.Second)); err == nil {
@@ -159,7 +159,7 @@ func TestIntervalAggregateClippingContract(t *testing.T) {
 	b := a
 	b.Start = a.End
 	b.End = b.Start.Add(10 * time.Minute)
-	b.Value = Number(20)
+	b.Value = new(float64(20))
 	out, err := Aggregate([]Sample{b, a}, start.Add(5*time.Minute), start.Add(15*time.Minute))
 	if err != nil || out.Count != 2 || out.Total == nil || *out.Total != 15 || out.Min == nil || *out.Min != 5 || out.Max == nil || *out.Max != 10 {
 		t.Fatalf("wrong clipped stats %+v %v", out, err)

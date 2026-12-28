@@ -19,10 +19,10 @@ func TestContinuousDailyConflictSurvivesLaterSnapshot(t *testing.T) {
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	h := testHandler(t, pool)
 	from := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
-	a := health.Sample{RecordID: "older-a", Source: "watch", SourceDevice: "WATCH001", Metric: "steps", Unit: "count", Semantics: "daily_total", Value: health.Number(100), Start: from.Add(8 * time.Hour), End: from.Add(8 * time.Hour), Version: 1}
+	a := health.Sample{RecordID: "older-a", Source: "watch", SourceDevice: "WATCH001", Metric: "steps", Unit: "count", Semantics: "daily_total", Value: new(float64(100)), Start: from.Add(8 * time.Hour), End: from.Add(8 * time.Hour), Version: 1}
 	b, latest := a, a
-	b.RecordID, b.Value = "older-b", health.Number(200)
-	latest.RecordID, latest.Start, latest.End, latest.Value = "latest", from.Add(9*time.Hour), from.Add(9*time.Hour), health.Number(300)
+	b.RecordID, b.Value = "older-b", new(float64(200))
+	latest.RecordID, latest.Start, latest.End, latest.Value = "latest", from.Add(9*time.Hour), from.Add(9*time.Hour), new(float64(300))
 	api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{latest, a, b}})
 	admin := session.Principal{Role: auth.RoleAdmin, ID: 11}
 	query := map[string]any{"oldId": 1, "source": "watch", "sourceDevice": "WATCH001", "metric": "steps", "semantics": "daily_total", "from": from, "to": from.Add(24 * time.Hour)}
@@ -59,7 +59,7 @@ func TestContinuousStatisticsLargeFiniteMean(t *testing.T) {
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	h := testHandler(t, pool)
 	at := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
-	a := health.Sample{RecordID: "large-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: health.Number(1e308), Start: at, End: at, Version: 1}
+	a := health.Sample{RecordID: "large-1", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Semantics: "instant", Value: new(1e308), Start: at, End: at, Version: 1}
 	b := a
 	b.RecordID = "large-2"
 	api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{a, b}})
@@ -85,7 +85,7 @@ func TestSleepTotalOverflowReturnsConflict(t *testing.T) {
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	h := testHandler(t, pool)
 	from := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
-	a := health.Sample{RecordID: "sleep-a", Source: "watch", SourceDevice: "WATCH001", Metric: "sleep_duration", Unit: "min", Semantics: "daily_total", Value: health.Number(1e308), Start: from, End: from, Version: 1}
+	a := health.Sample{RecordID: "sleep-a", Source: "watch", SourceDevice: "WATCH001", Metric: "sleep_duration", Unit: "min", Semantics: "daily_total", Value: new(1e308), Start: from, End: from, Version: 1}
 	b := a
 	b.RecordID, b.Start, b.End = "sleep-b", from.Add(24*time.Hour), from.Add(24*time.Hour)
 	write := api(t, h.healthBatch, map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{a, b}})

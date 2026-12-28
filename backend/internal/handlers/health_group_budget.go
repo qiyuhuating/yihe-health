@@ -1,9 +1,6 @@
 package handlers
 
-import (
-	"slices"
-	"time"
-)
+import "time"
 
 // The controller is local to one admission domain. It never delays a request
 // or changes MySQL durability. A group is a bounded optional optimization.
@@ -29,16 +26,34 @@ func (w *healthGroupWindow) add(v healthGroupTiming) {
 	w.next = (w.next + 1) % len(w.samples)
 	w.n = min(w.n+1, len(w.samples))
 }
-func (w *healthGroupWindow) quantile(f func(healthGroupTiming) time.Duration) time.Duration {
+
+// A nearest-rank P75 is within a bound exactly when at least ceil(3n/4)
+// samples are within it. Count violations for both constraints in one pass
+// rather than sorting four temporary arrays under the admission mutex.
+func (w *healthGroupWindow) withinBudget(units int, remainingBudget time.Duration, afterPlan bool) bool {
 	if w.n == 0 {
-		return 0
+		return remainingBudget >= 0
 	}
-	var values [16]time.Duration
+	allowed := w.n / 4
+	holdFailures, commitFailures := 0, 0
 	for i := 0; i < w.n; i++ {
-		values[i] = f(w.samples[i])
+		v := w.samples[i]
+		hold := v.hold
+		if afterPlan {
+			hold = max(0, hold-v.preflight)
+		}
+		hold += v.history * time.Duration(max(0, units-v.units)) / time.Duration(v.units)
+		if hold > remainingBudget {
+			holdFailures++
+		}
+		if v.commit > groupCommitBudget {
+			commitFailures++
+		}
+		if holdFailures > allowed || commitFailures > allowed {
+			return false
+		}
 	}
-	slices.Sort(values[:w.n])
-	return values[(w.n*3+3)/4-1]
+	return true
 }
 
 type healthGroupBudget struct {
@@ -82,18 +97,10 @@ func (b *healthGroupBudget) fits(now time.Time, leader, combined int, elapsed ti
 	if !b.lastGroup.IsZero() && now.Sub(b.lastGroup) > groupMeasurementTTL {
 		b.group = healthGroupWindow{}
 	}
-	remaining := func(v healthGroupTiming, units int) time.Duration {
-		hold := v.hold
-		if afterPlan {
-			hold = max(0, hold-v.preflight)
-		}
-		// Additional payload work scales with measured encode+INSERT time; other
-		// lock-held work is conservatively not scaled down for small requests.
-		return hold + v.history*time.Duration(max(0, units-v.units))/time.Duration(v.units)
-	}
-	soloPrediction := b.solo.quantile(func(v healthGroupTiming) time.Duration { return remaining(v, combined) })
-	groupPrediction := b.group.quantile(func(v healthGroupTiming) time.Duration { return remaining(v, combined) })
-	return elapsed+max(soloPrediction, groupPrediction)+time.Millisecond <= groupLockBudget && b.solo.quantile(func(v healthGroupTiming) time.Duration { return v.commit }) <= groupCommitBudget && b.group.quantile(func(v healthGroupTiming) time.Duration { return v.commit }) <= groupCommitBudget
+	// Preflight already performed is excluded from the remaining lock cost.
+	remainingBudget := groupLockBudget - elapsed - time.Millisecond
+	return b.solo.withinBudget(combined, remainingBudget, afterPlan) &&
+		b.group.withinBudget(combined, remainingBudget, afterPlan)
 }
 func (a *healthWriteAdmission) observeGroupCost(group bool, t healthGroupTiming) {
 	a.mu.Lock()

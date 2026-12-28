@@ -159,7 +159,7 @@ async function searchFamily() {
   try {
     const { data } = await api.post<{ familyDto2?: FamilyProfileData }>('api/v1/family/selectTwo', { familyPhone: requestedPhone })
     if (revision !== profileReadRevision || requestedPhone !== familyPhone.value) return
-    familyProfile.value = data?.familyDto2 || {}
+    familyProfile.value = data?.familyDto2 ?? {}
     const profile = familyProfile.value
     if (profile.familyName && authState.account) authState.account.displayName = profile.familyName
     familyTouPic.value = profile.familyTouPic || ''
@@ -189,7 +189,7 @@ async function editFamily() {
   } finally { isProfileSaving.value = false }
 }
 async function handleAvatarSuccess(res: { returnCode?: string; filename?: string } | null) {
-  if (!res || res.returnCode !== '1111' || !res.filename) {
+  if (res?.returnCode !== '1111' || !res.filename) {
     ElMessage.error(apiErrorMessage({ cause: res }, '头像上传未成功'))
     return
   }

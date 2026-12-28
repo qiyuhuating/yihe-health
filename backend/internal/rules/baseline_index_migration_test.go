@@ -30,7 +30,7 @@ func TestConsolidatedBaselineIdentityAndMigration(t *testing.T) {
 	for i, device := range devices {
 		for j, key := range []*securestore.Box{nil, box} {
 			at := now.Add(-time.Hour * time.Duration(j+1))
-			sample := health.Sample{RecordID: fmt.Sprint(i, ":", j), Source: "watch", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Start: at, End: at, Value: health.Number(float64(60 + i)), Version: 1}
+			sample := health.Sample{RecordID: fmt.Sprint(i, ":", j), Source: "watch", SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Start: at, End: at, Value: new(float64(60 + i)), Version: 1}
 			b, err := health.PrepareBatch([]health.Sample{sample})
 			if err != nil {
 				t.Fatal(err)
@@ -76,7 +76,7 @@ func TestConsolidatedBaselineIdentityAndMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, statement := range strings.Split(string(rollback), ";") {
+		for statement := range strings.SplitSeq(string(rollback), ";") {
 			if strings.TrimSpace(statement) == "" {
 				continue
 			}

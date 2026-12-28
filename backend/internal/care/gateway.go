@@ -27,8 +27,7 @@ func (e *gatewayFailure) Error() string {
 }
 
 func transportFailure(err error) error {
-	var dns *net.DNSError
-	if errors.As(err, &dns) {
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return &gatewayFailure{reason: "dns"}
 	}
 	var timeout net.Error

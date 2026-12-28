@@ -159,11 +159,11 @@ func TestStatisticsCacheConcurrent(t *testing.T) {
 	cache := newStatisticsCache(16 << 10)
 	now := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
 	var wg sync.WaitGroup
-	for worker := 0; worker < 24; worker++ {
+	for worker := range 24 {
 		wg.Add(1)
 		go func(worker int) {
 			defer wg.Done()
-			for i := 0; i < 1000; i++ {
+			for i := range 1000 {
 				key := statisticsTestKey(uint64((i + worker) % 128))
 				revision := int64(i / 128)
 				cache.put(key, revision, json.RawMessage(`{"count":1}`), now)

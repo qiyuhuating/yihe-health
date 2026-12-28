@@ -5,10 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"time"
-	"yihe-care/internal/config"
 
-	"yihe-care/internal/devicecredential"
-	"yihe-care/internal/deviceworkflow"
+	"yihe-care/internal/carepolicy"
+	"yihe-care/internal/config"
 	"yihe-care/internal/health"
 	"yihe-care/internal/observability"
 	"yihe-care/internal/response"
@@ -20,18 +19,6 @@ func (h *Handler) routeHealth(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/health/statistics", h.healthStatistics)
 	mux.HandleFunc("POST /api/v1/health/latest", h.healthLatest)
 	mux.HandleFunc("POST /api/v1/health/baseline", h.healthBaseline)
-}
-
-func checkHealthDeviceCredential(w http.ResponseWriter, supplied, stored string, status *int) bool {
-	switch devicecredential.Check(supplied, stored, status) {
-	case devicecredential.InvalidSecret:
-		hwFail(w, "DEVICE_AUTH_FAILED", "设备号或密钥不正确")
-		return false
-	case devicecredential.Disabled:
-		hwFail(w, "DEVICE_DISABLED", "设备已停用")
-		return false
-	}
-	return true
 }
 
 func (h *Handler) healthBatch(w http.ResponseWriter, r *http.Request) {
@@ -126,35 +113,20 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 			h.healthHints.remove(req.DeviceNo)
 		}
 	}()
-	var err error
 	if d == nil {
-		var code, msg string
-		d, code, msg, err = h.healthDeviceAuth(ctx, h.DB, req.DeviceNo, req.Secret, "设备已停用")
-		if internalError(w, err) {
-			return
-		}
-		if d == nil {
-			hwFail(w, code, msg)
+		d, ok = h.authenticateHealthDevice(w, ctx, &req)
+		if !ok {
 			return
 		}
 	}
-	if d.No != req.DeviceNo {
-		hwFail(w, "DEVICE_AUTH_FAILED", "设备号或密钥不正确，或设备已停用")
+	if !checkHealthUploadBinding(w, &req, d, nil, false) {
 		return
 	}
-	if req.BindingVersion < d.HealthEpoch {
-		response.Error(w, http.StatusConflict, string(deviceworkflow.EpochExpired), "绑定纪元已过期，请重新登录并清理旧纪元采样")
-		return
-	}
-	if d.OldID == nil || d.HealthEpoch != req.BindingVersion {
-		response.Error(w, http.StatusConflict, string(deviceworkflow.BindingChanged), "绑定已变化，请重新登录；旧绑定数据不能归入新老人")
-		return
-	}
-	expectedOwner, expectedDevice := *d.OldID, d.ID
-	batch.PrepareOwner(health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch})
+	owner := health.Owner{OldID: *d.OldID, DeviceID: &d.ID, Epoch: d.HealthEpoch}
+	batch.PrepareOwner(owner)
 	trace.End("authenticate_prepare", start)
 	start = trace.Start()
-	admitted = h.healthWrites.claimOwner(ctx, req.DeviceNo, expectedOwner)
+	admitted = h.healthWrites.claimOwner(ctx, req.DeviceNo, owner.OldID)
 	trace.End("owner_admission", start)
 	if !admitted {
 		healthWriteBusy(w)
@@ -168,7 +140,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		peer, combined = h.healthWrites.takeHealthGroup(&req, &batch, adaptive)
 	}
 	if peer != nil {
-		combined.PrepareOwner(health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch})
+		combined.PrepareOwner(owner)
 	}
 	defer func() {
 		if peer != nil {
@@ -177,6 +149,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	}()
 	var tx *sql.Tx
 	var conn *sql.Conn
+	var err error
 	if priority {
 		tx, conn, err = h.healthWrites.beginPriorityTx(ctx, h.DB.DB, req.DeviceNo, lateDeviceLock)
 		if errors.Is(err, errHealthWriteBusy) {
@@ -191,10 +164,17 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	if internalError(w, err) {
 		return
 	}
-	if conn != nil {
-		defer conn.Close()
-	}
-	defer tx.Rollback()
+	// A failed precommit path rolls back before returning its connection.
+	// A successful COMMIT consumes tx; the explicit successful handoff
+	// below also consumes conn before projection.
+	defer func() {
+		if tx != nil {
+			tx.Rollback()
+		}
+		if conn != nil {
+			conn.Close()
+		}
+	}()
 	// In experimental late-lock mode, perform the expensive sample write
 	// under the owner-clock lock before locking the device row. Revalidate the
 	// full device binding under FOR UPDATE before committing anything.
@@ -220,22 +200,9 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		timing.units = combined.GroupWorkUnits()
 	}
 	start = trace.Start()
-	if d.No != req.DeviceNo {
-		hwFail(w, "DEVICE_AUTH_FAILED", "设备号或密钥不正确，或设备已停用")
+	if !checkHealthUploadBinding(w, &req, d, &owner, false) {
 		return
 	}
-	if !checkHealthDeviceCredential(w, req.Secret, d.Secret, d.Status) {
-		return
-	}
-	if req.BindingVersion < d.HealthEpoch {
-		response.Error(w, http.StatusConflict, string(deviceworkflow.EpochExpired), "绑定纪元已过期，请重新登录并清理旧纪元采样")
-		return
-	}
-	if d.ID != expectedDevice || d.OldID == nil || *d.OldID != expectedOwner || d.HealthEpoch != req.BindingVersion {
-		response.Error(w, http.StatusConflict, string(deviceworkflow.BindingChanged), "绑定已变化，请重新登录；旧绑定数据不能归入新老人")
-		return
-	}
-	owner := health.Owner{OldID: expectedOwner, DeviceID: &d.ID, Epoch: d.HealthEpoch}
 	var cursor int64
 	var duplicates int
 	grouped := false
@@ -286,19 +253,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		d = locked
-		if d.No != req.DeviceNo {
-			hwFail(w, "DEVICE_AUTH_FAILED", "设备号或密钥不正确")
-			return
-		}
-		if !checkHealthDeviceCredential(w, req.Secret, d.Secret, d.Status) {
-			return
-		}
-		if req.BindingVersion < d.HealthEpoch {
-			response.Error(w, http.StatusConflict, string(deviceworkflow.EpochExpired), "绑定纪元已过期，请重新登录并清理旧纪元采样")
-			return
-		}
-		if d.OldID == nil || *d.OldID != expectedOwner || d.HealthEpoch != req.BindingVersion {
-			response.Error(w, http.StatusConflict, string(deviceworkflow.BindingChanged), "绑定已变化，请重新登录；旧绑定数据不能归入新老人")
+		if !checkHealthUploadBinding(w, &req, d, &owner, true) {
 			return
 		}
 		if !acceptSignedDeviceNonce(w, ctx, tx, d.ID) {
@@ -314,6 +269,9 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	trace.End("business_sql", start)
 	start = trace.Start()
 	err = tx.Commit()
+	if err == nil {
+		tx = nil
+	}
 	var commitElapsed, lockElapsed time.Duration
 	if trace != nil {
 		ended := time.Now()
@@ -332,6 +290,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		// waiting while recording diagnostics or publishing a projection.
 		h.healthWrites.finishTransaction(req.DeviceNo)
 		conn.Close()
+		conn = nil
 	}
 	if adaptive {
 		timing.hold = lockElapsed
@@ -349,7 +308,7 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 		trace("commit", commitElapsed)
 	}
 	if err != nil && grouped {
-		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{err: errGroupCommitUnknown})
+		h.healthWrites.finishHealthGroup(peer, committedGroup)
 		peer = nil
 		logInternalError(err)
 		writeHealthCommitUnknown(w)
@@ -366,22 +325,19 @@ func (h *Handler) healthBatchWithLockOrder(w http.ResponseWriter, r *http.Reques
 	// Enqueue derived work before releasing the owner domain so local commits
 	// preserve order. The worker never holds a DB connection or a write slot.
 	if grouped {
-		samples := make([]health.Sample, 0, len(req.Samples)+len(peer.upload.req.Samples))
-		samples = append(samples, req.Samples...)
-		samples = append(samples, peer.upload.req.Samples...)
-		h.advanceCoreAfterCommit(owner, &combined, samples)
-		h.healthWrites.finishHealthGroup(peer, &healthGroupResult{cursor: cursor})
+		h.advanceCoreAfterCommit(owner, &combined)
+		h.healthWrites.finishHealthGroup(peer, committedGroup)
 		cursor -= int64(len(peer.upload.req.Samples))
 		peer = nil
 		observability.Default.Add("yihe_health_group_commits_total", 1)
 	} else {
-		h.advanceCoreAfterCommit(owner, &batch, req.Samples)
+		h.advanceCoreAfterCommit(owner, &batch)
 	}
 	trace.End("post_commit_projection", start)
 	h.healthWrites.release(req.DeviceNo)
 	admitted = false
 	// This is a write acknowledgement, not the client's read cursor.
-	response.OK(w, map[string]any{"writeRevision": cursor, "accepted": len(req.Samples), "duplicates": duplicates})
+	writeHealthUploadResult(w, &req, cursor, duplicates)
 }
 
 func (h *Handler) healthChanges(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +365,7 @@ func (h *Handler) healthChanges(w http.ResponseWriter, r *http.Request) {
 		oldID = p.OldID
 	}
 	// The scoped transaction below checks current family ownership.
-	tx, ok := h.beginScopedHealthRead(w, r, oldID)
+	tx, ok := beginScopedResidentReadFor(w, r, p, h.DB.DB, oldID, carepolicy.ReadHealthData, sql.LevelReadCommitted, nil)
 	if !ok {
 		return
 	}

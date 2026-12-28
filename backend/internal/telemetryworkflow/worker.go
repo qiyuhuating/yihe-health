@@ -53,6 +53,9 @@ func Drain(ctx context.Context, store *db.Database, process Process) (int, error
 			return 0, err
 		}
 	}
+	if processed == 0 {
+		return 0, nil // deferred rollback releases the guard without a COMMIT
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
@@ -60,15 +63,14 @@ func Drain(ctx context.Context, store *db.Database, process Process) (int, error
 	return processed, nil
 }
 
-// A negative indexed probe proves there is no due pending row at this
-// instant. A positive result is only a hint: Drain still elects the worker
-// and checks the oldest pending item under its existing transaction.
+// The pending index is ordered by ID; the head-only covering read is
+// bounded even if completed history or later pending rows accumulate.
 func drainReady(ctx context.Context, store *db.Database, process Process, idle bool) (int, error) {
 	if idle {
 		var ready bool
-		err := store.QueryRowContext(ctx, `SELECT EXISTS(
- SELECT 1 FROM telemetry_inbox WHERE status='pending' AND next_retry_at<=?)`,
-			time.Now().UTC()).Scan(&ready)
+		err := store.QueryRowContext(ctx, `SELECT COALESCE(
+ (SELECT next_retry_at<=? FROM telemetry_inbox FORCE INDEX(idx_telemetry_inbox_pending)
+ WHERE status='pending' ORDER BY id LIMIT 1),false)`, time.Now().UTC()).Scan(&ready)
 		if err != nil || !ready {
 			return 0, err
 		}

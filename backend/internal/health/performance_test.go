@@ -14,12 +14,12 @@ var preparedBytes []byte
 func sampleBenchmarkInput() (Owner, Sample) {
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	device := int64(123)
-	return Owner{OldID: 456, DeviceID: &device, Epoch: 1}, Sample{RecordID: "sample-123456", Source: "watch", SourceDevice: "WATCH-123456", Metric: "heart_rate", Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1}
+	return Owner{OldID: 456, DeviceID: &device, Epoch: 1}, Sample{RecordID: "sample-123456", Source: "watch", SourceDevice: "WATCH-123456", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 }
 
 func BenchmarkSamplePreparation(b *testing.B) {
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	s := Sample{RecordID: "sample-123456", Source: "watch", SourceDevice: "WATCH-123456", Metric: "heart_rate", Unit: "count/min", Value: Number(72), Start: at, End: at, Version: 1}
+	s := Sample{RecordID: "sample-123456", Source: "watch", SourceDevice: "WATCH-123456", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	device := int64(123)
 	o := Owner{OldID: 456, DeviceID: &device, Epoch: 1}
 	b.ReportAllocs()
@@ -42,13 +42,13 @@ func BenchmarkSamplePreparation(b *testing.B) {
 
 func TestChangePayloadMatchesRecordJSON(t *testing.T) {
 	at := time.Date(2026, 10, 20, 12, 0, 0, 123456000, time.FixedZone("reporting", 8*60*60))
-	s := Sample{RecordID: "quoted\"record", Source: "<watch>&", SourceDevice: "设备\\\n", Metric: "heart_rate", Unit: "count/min", Value: Number(72), Start: at, End: at, Metadata: map[string]string{"second": "\u2028", "first": "quoted\"value"}, Version: 2}
+	s := Sample{RecordID: "quoted\"record", Source: "<watch>&", SourceDevice: "设备\\\n", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Metadata: map[string]string{"second": "\u2028", "first": "quoted\"value"}, Version: 2}
 	id := Digest([]byte("identity"))
 	device := int64(123)
 	for _, owner := range []Owner{{OldID: 456, Epoch: 9}, {OldID: 456, DeviceID: &device, Epoch: 9}} {
 		for _, deleted := range []bool{false, true} {
 			s.Deleted = deleted
-			s.Value = Number(72)
+			s.Value = new(float64(72))
 			if deleted {
 				s.Value = nil
 			}

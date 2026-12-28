@@ -43,7 +43,7 @@ func BenchmarkHealthStatisticsHybrid(b *testing.B) {
 			sample, err := (health.Sample{
 				RecordID: strconv.Itoa(start + i), Source: "watch", SourceDevice: "BENCHMARK",
 				Metric: "heart_rate", Semantics: "instant", Unit: "count/min",
-				Value: health.Number(72), Start: at, End: at, Version: 1,
+				Value: new(float64(72)), Start: at, End: at, Version: 1,
 			}).Normalize()
 			if err != nil {
 				b.Fatal(err)

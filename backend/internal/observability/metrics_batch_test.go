@@ -40,13 +40,11 @@ func TestHTTPHistogramConcurrentUpdates(t *testing.T) {
 	const workers, each = 8, 100
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range each {
 				r.observeHTTP(httpLabels{"unknown", "POST", 500}, 17)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	w := httptest.NewRecorder()

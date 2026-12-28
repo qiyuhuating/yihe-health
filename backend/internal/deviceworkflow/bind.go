@@ -56,14 +56,14 @@ func Bind(ctx context.Context, store *db.Database, input BindInput) (BindResult,
 		return BindResult{}, failure, nil
 	}
 	resident, err := devicerepo.LockResidentBinding(ctx, tx, *code.OldID)
-	if MissingRow(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return BindResult{}, ResidentMissing, nil
 	}
 	if err != nil {
 		return BindResult{}, "", err
 	}
 	// Preserve the resident -> device lock order across binding and SOS.
-	locked, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, device.ID))
+	locked, err := devicerepo.LockDeviceRecord(ctx, tx, device.ID)
 	if err != nil {
 		return BindResult{}, "", err
 	}

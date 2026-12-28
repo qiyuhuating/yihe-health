@@ -40,3 +40,5 @@ Parent strace running under the same account is available even though attach/blo
 Revision phase trace bytes: 9,306,112 current, 18,776,064 history. Fresh: 26,738,688 current, 13,254,656 history. Multi-page write page counts revision current/history 448/790; fresh current/history 896/448. AIO submission is not a hardware flush completion; strace perturbs timing and allocation/flush scheduling. No claim these percentages carry into untraced or production workloads. Next narrowly scoped question: separate extent initialization from repeated modified index/data pages, then test same-owner write coalescing only when it preserves every historical revision and the ACK/authorization boundary. No new architecture or durability downgrade.
 
 Evidence archive on LEADER: `~/projects/yihe-commit-tail-evidence-20261128/page-locality-offset-evidence.tar.gz`, SHA256 `3e260ff0373ba4255675224aa24789f95dda578660eccd1aa08268b6104a50df`.
+
+Retention note (2026-12-04): the rejected test-only write layout path was removed from the active source. Use historical commit 67bf079 to reproduce the experiment; original correctness evidence is retained.

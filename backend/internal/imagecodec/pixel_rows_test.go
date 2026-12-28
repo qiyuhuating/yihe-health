@@ -8,7 +8,7 @@ import (
 func TestPixelRowsEquivalent(t *testing.T) {
 	for _, channels := range []int{3, 4} {
 		for width := 0; width <= 65; width++ {
-			for offset := 0; offset < 4; offset++ {
+			for offset := range 4 {
 				src := make([]byte, width*channels+offset)[offset:]
 				for i := range src {
 					src[i] = byte(i*37 + width)

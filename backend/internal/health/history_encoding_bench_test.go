@@ -21,7 +21,7 @@ func BenchmarkHistoryEncoding(b *testing.B) {
 	at := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	for i := range samples {
 		ts := at.Add(time.Duration(i) * time.Second)
-		samples[i] = Sample{RecordID: fmt.Sprintf("health-%06d", i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: Number(float64(60 + i%31)), Start: ts, End: ts, Version: 1}
+		samples[i] = Sample{RecordID: fmt.Sprintf("health-%06d", i), Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(60 + i%31)), Start: ts, End: ts, Version: 1}
 	}
 	batch, err := PrepareBatch(samples)
 	if err != nil {

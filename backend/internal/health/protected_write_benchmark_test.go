@@ -29,7 +29,7 @@ func protectedWriteFixture(t testing.TB) (*db.Database, *securestore.Box, []Samp
 	samples := make([]Sample, 128)
 	for i := range samples {
 		ts := at.Add(time.Duration(i) * time.Second)
-		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(float64(60 + i%31)), Start: ts, End: ts, Version: 1}
+		samples[i] = Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(60 + i%31)), Start: ts, End: ts, Version: 1}
 	}
 	return p, box, samples
 }
@@ -63,7 +63,7 @@ func TestProtectedWriteLookupAuthenticatesObsoleteRows(t *testing.T) {
 	if d, err := saveProtectedFixture(ctx, p, box, []Sample{a, b}); err != nil || d != 1 {
 		t.Fatal(d, err)
 	}
-	b.Value = Number(99)
+	b.Value = new(float64(99))
 	if _, err := saveProtectedFixture(ctx, p, box, []Sample{a, b}); !errors.Is(err, ErrConflict) {
 		t.Fatal("equal-version conflict not detected", err)
 	}

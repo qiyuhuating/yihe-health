@@ -68,7 +68,7 @@ func TestRulePrecedenceAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		m.FailedLogin("2001:db8::1", string(rune('a'+i)))
 	}
 	if !m.BeforeLogin("2001:db8::1", "fresh").Allowed() {
@@ -93,7 +93,7 @@ func TestAuditBatchFlushAndRuleDurability(t *testing.T) {
 	if err := m.Persist(dir); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 250; i++ {
+	for range 250 {
 		m.FailedLogin("198.51.100.9", "13812345678")
 	}
 	if err := m.Flush(); err != nil {

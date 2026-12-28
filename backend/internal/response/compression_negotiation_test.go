@@ -57,7 +57,7 @@ func BenchmarkGzipNegotiation(b *testing.B) {
 	}
 }
 func acceptsGzipLegacy(value string) bool {
-	for _, item := range strings.Split(value, ",") {
+	for item := range strings.SplitSeq(value, ",") {
 		parts := strings.Split(item, ";")
 		if !strings.EqualFold(strings.TrimSpace(parts[0]), "gzip") {
 			continue

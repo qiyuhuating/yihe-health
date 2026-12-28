@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -139,7 +139,7 @@ func TestHealthHTTPAuditAndSOSUnderPoolSaturation(t *testing.T) {
 	if after["Com_select"]-before["Com_select"] != 40 || after["Com_insert"]-before["Com_insert"] != 10 || after["Com_commit"]-before["Com_commit"] != 10 {
 		t.Fatalf("unexpected daily statements before=%v after=%v", before, after)
 	}
-	sort.Slice(reads, func(i, j int) bool { return reads[i] < reads[j] })
+	slices.Sort(reads)
 	t.Logf("HTTP daily warm n=%d median=%s max=%s", len(reads), reads[len(reads)/2], reads[len(reads)-1])
 	if code, _, err := post(dailyPath, daily, true, false); err != nil || code != http.StatusForbidden {
 		t.Fatalf("missing CSRF: %d %v", code, err)
@@ -174,7 +174,7 @@ func TestHealthHTTPAuditAndSOSUnderPoolSaturation(t *testing.T) {
 			t.Fatalf("SOS while ordinary pool saturated: HTTP %d %v %v", code, out, err)
 		}
 	}
-	sort.Slice(sos, func(i, j int) bool { return sos[i] < sos[j] })
+	slices.Sort(sos)
 	t.Logf("HTTP SOS during ordinary pool saturation n=%d median=%s max=%s queued=%d", len(sos), sos[len(sos)/2], sos[len(sos)-1], queued)
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)

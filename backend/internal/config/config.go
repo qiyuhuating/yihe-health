@@ -138,6 +138,10 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("SESSION_BACKEND=%q 无效，只能是 database 或 memory", c.SessionBackend)
 	}
+	// A configured MySQL DSN already required and validated this key.
+	if strings.TrimSpace(c.MySQLDSN) != "" {
+		return nil
+	}
 	if strings.TrimSpace(c.DataKey) == "" {
 		return errors.New("SESSION_BACKEND=database 时必须设置 DATA_ENCRYPTION_KEY（32 字节随机数的 base64）；" +
 			"缺少它时数据库会话无法加密，业务接口会永久返回 503")

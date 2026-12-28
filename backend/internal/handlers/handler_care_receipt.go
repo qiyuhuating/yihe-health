@@ -82,11 +82,15 @@ type careReceiptRequest struct {
 	Status         string `json:"status"`
 }
 
-func (h *Handler) decodeCareReceipt(w http.ResponseWriter, r *http.Request) (careReceiptRequest, bool) {
-	secret := h.Cfg.Requests.CareReceiptSecret
-	if !h.Cfg.Requests.Loaded {
-		secret = config.Secret("CARE_RECEIPT_SECRET")
+func (h *Handler) careReceiptSecret() string {
+	if h.Cfg.Requests.Loaded {
+		return h.Cfg.Requests.CareReceiptSecret
 	}
+	return config.Secret("CARE_RECEIPT_SECRET")
+}
+
+func (h *Handler) decodeCareReceipt(w http.ResponseWriter, r *http.Request) (careReceiptRequest, bool) {
+	secret := h.careReceiptSecret()
 	if len(secret) < 32 {
 		response.JSON(w, http.StatusServiceUnavailable, map[string]any{"message": "回执校验服务尚未配置"})
 		return careReceiptRequest{}, false

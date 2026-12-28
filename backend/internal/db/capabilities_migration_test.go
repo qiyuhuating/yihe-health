@@ -107,7 +107,7 @@ func TestCapabilitiesRollbackAndReapply(t *testing.T) {
 		if strings.Contains(string(b), "DELETE FROM schema_migrations") {
 			wantRemaining--
 		}
-		for _, statement := range strings.Split(string(b), ";") {
+		for statement := range strings.SplitSeq(string(b), ";") {
 			if strings.TrimSpace(statement) != "" {
 				if _, err = pool.DB.Exec(statement); err != nil {
 					t.Fatal(name, err)

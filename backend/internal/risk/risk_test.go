@@ -10,7 +10,7 @@ func TestVerifiedFailuresAndIsolation(t *testing.T) {
 	m := New()
 	now := time.Now()
 	m.now = func() time.Time { return now }
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		if d := m.FailedLogin("ip-a", "account"); !d.Allowed() {
 			t.Fatalf("premature cooldown at %d", i)
 		}
@@ -33,7 +33,7 @@ func TestIPWideLimitAndInvalidInvite(t *testing.T) {
 	m := New()
 	now := time.Now()
 	m.now = func() time.Time { return now }
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		m.FailedLogin("ip-a", string(rune('a'+i)))
 	}
 	if d := m.BeforeLogin("ip-a", "new"); d.RetryAfter == 0 {
@@ -42,7 +42,7 @@ func TestIPWideLimitAndInvalidInvite(t *testing.T) {
 	if d := m.BeforeLogin("ip-b", "new"); !d.Allowed() {
 		t.Fatal("independent IP rejected")
 	}
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		m.InvalidInvite("ip-c")
 	}
 	if d := m.BeforeInvite("ip-c"); d.RetryAfter == 0 {

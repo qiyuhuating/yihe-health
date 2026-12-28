@@ -54,7 +54,7 @@ func TestPageOffsetProbeMySQL(t *testing.T) {
 				ts = at.Add(time.Duration(version*size+i) * time.Second)
 				v = 1
 			}
-			samples[i] = health.Sample{RecordID: id, Source: "watch", SourceDevice: "fixture", Metric: "heart_rate", Unit: "count/min", Start: ts, End: ts, Value: health.Number(72), Version: v}
+			samples[i] = health.Sample{RecordID: id, Source: "watch", SourceDevice: "fixture", Metric: "heart_rate", Unit: "count/min", Start: ts, End: ts, Value: new(float64(72)), Version: v}
 		}
 		batch, err := health.PrepareBatch(samples)
 		if err != nil {

@@ -41,6 +41,7 @@
     "response": [
       "returnCode",
       "databaseReady",
+      "draining",
       "primaryEngine",
       "configError",
       "analytics"

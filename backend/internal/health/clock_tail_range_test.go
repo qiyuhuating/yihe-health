@@ -16,7 +16,7 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 	p := dbtest.Fixture(t)
 	ctx := t.Context()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	sample := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+	sample := Sample{RecordID: "one", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 	write := func(ctx context.Context, owner int64, samples []Sample, commit bool) int64 {
 		t.Helper()
 		tx, err := p.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -64,9 +64,29 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 		t.Fatal(got)
 	}
 	check(want-2, 0, ownerRevisionRange, 2*ownerRevisionRange)
+	// Count DML on the same physical connection, without altering the
+	// transaction or the allocator's lock order.
+	p.SetMaxOpenConns(1)
+	p.SetMaxIdleConns(1)
+	updates := func() int64 {
+		t.Helper()
+		var name string
+		var n int64
+		if err := p.QueryRowContext(ctx, "SHOW SESSION STATUS LIKE 'Com_update'").Scan(&name, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := updates()
 	if got := write(ctx, 1, []Sample{a, b}, true); got != want {
 		t.Fatal(got)
 	}
+	if n := updates() - before; n != 2 {
+		t.Fatalf("tail refill UPDATEs=%d want 2 (global reservation and owner publication)", n)
+	}
+	t.Log("TAIL_REFILL_UPDATES=2")
+	p.SetMaxOpenConns(8)
+	p.SetMaxIdleConns(8)
 	check(want, 2*ownerRevisionRange, 3*ownerRevisionRange, 3*ownerRevisionRange)
 	// A different transaction holds the global allocator; the prefetched owner
 	// can nevertheless commit its next real event in the disjoint range.
@@ -105,7 +125,7 @@ func TestTailRangeReservationKeepsCommittedCursorAndBypassesGlobalLock(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range strings.Split(string(rollback), ";") {
+	for statement := range strings.SplitSeq(string(rollback), ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}

@@ -58,7 +58,7 @@ func WriteStruct[T any](w http.ResponseWriter, status int, payload T) {
 
 // WriteOK is only for endpoints with an explicit {returnCode,data} contract.
 func WriteOK[T any](w http.ResponseWriter, data T) {
-	writeJSON(w, http.StatusOK, Envelope[T]{BaseResponse: BaseResponse{ReturnCode: CodeOK}, Data: data})
+	writeJSON(w, http.StatusOK, Envelope[T]{ReturnCode: CodeOK, Data: data})
 }
 
 func WriteError(w http.ResponseWriter, err error) {

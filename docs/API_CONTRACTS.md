@@ -76,7 +76,7 @@ JSON 成功使用 HTTP 200，根字段 `returnCode` 固定为字符串 `1111`。
 | --- | --- | --- |
 | `GET /api/v1/auth/session` | 无 | `account`, `authenticated`, `csrfHeader`, `csrfToken`, `setupRequired` |
 | `GET /api/v1/image/download` | `name` | 图片字节 |
-| `GET /api/v1/service/status` | 无 | `databaseReady`, `primaryEngine`, `configError`, `analytics` |
+| `GET /api/v1/service/status` | 无 | `databaseReady`, `draining`, `primaryEngine`, `configError`, `analytics` |
 | `POST /api/v1/alert-reviews` | `expectedReviewId`, `kind`, `reason`, `recordId`, `verdict` | `alarmStateChanged`, `reviewId`, `verdict` |
 | `POST /api/v1/alert-reviews/search` | `after`, `entity`, `kind`, `recordId` | `items` |
 | `POST /api/v1/auth/login` | `otp`, `password`, `phone`, `recoveryCode` | `authenticated` |

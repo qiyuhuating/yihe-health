@@ -15,7 +15,7 @@ import (
 func TestStepWindowFastPathDifferential(t *testing.T) {
 	rng := rand.New(rand.NewSource(20261126))
 	start := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 10000; i++ {
+	for i := range 10000 {
 		duration := time.Duration(rng.Int63n(int64(24*time.Hour)) + 1)
 		s := reviewStep(start, float64(rng.Uint64()&9007199254740991))
 		s.Semantics = "interval"
@@ -138,7 +138,7 @@ func aggregateStepIntervalsOriginal(filtered []*Sample, out Statistics, from, to
 		out.Count++
 	}
 	if out.Count > 0 {
-		out.Total, out.Min, out.Max = Number(total), Number(low), Number(high)
+		out.Total, out.Min, out.Max = new(total), new(low), new(high)
 	}
 	return out, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"net/http"
+	"slices"
 	"time"
 
 	"yihe-care/internal/health"
@@ -46,7 +47,8 @@ func (a *healthWriteAdmission) takeHealthGroup(req *healthBatchRequest, batch *h
 		return nil, health.PreparedBatch{}
 	}
 	if useBudget {
-		leader, total := batch.GroupWorkUnits(), batch.GroupWorkUnits()+candidate.upload.batch.GroupWorkUnits()
+		leader := batch.GroupWorkUnits()
+		total := leader + candidate.upload.batch.GroupWorkUnits()
 		if !a.groupBudget.allow(time.Now(), leader, total) {
 			a.mu.Unlock()
 			observability.Default.Add("yihe_health_group_budget_denied_total", 1)
@@ -81,13 +83,8 @@ func (a *healthWriteAdmission) finishHealthGroup(w *healthWriteWaiter, result *h
 	if result == nil {
 		return
 	}
-	for i, v := range a.waiters {
-		if v == w {
-			copy(a.waiters[i:], a.waiters[i+1:])
-			a.waiters[len(a.waiters)-1] = nil
-			a.waiters = a.waiters[:len(a.waiters)-1]
-			break
-		}
+	if i := slices.Index(a.waiters, w); i >= 0 {
+		a.waiters = slices.Delete(a.waiters, i, i+1)
 	}
 	w.result = result
 	close(w.ready)
@@ -98,7 +95,11 @@ func writeHealthGroupResult(w http.ResponseWriter, req *healthBatchRequest, resu
 		writeHealthCommitUnknown(w)
 		return
 	}
-	response.OK(w, map[string]any{"writeRevision": result.cursor, "accepted": len(req.Samples), "duplicates": 0})
+	writeHealthUploadResult(w, req, result.cursor, 0)
+}
+
+func writeHealthUploadResult(w http.ResponseWriter, req *healthBatchRequest, cursor int64, duplicates int) {
+	response.OK(w, map[string]any{"writeRevision": cursor, "accepted": len(req.Samples), "duplicates": duplicates})
 }
 
 // The owner clock is locked before preflight, so rejected versions cannot

@@ -184,7 +184,7 @@ func TestArchitectureConcurrentBindAndUnbind(t *testing.T) {
 	h := testHandler(t, pool)
 	seedCareAdminDuty(t, pool, 11, "supervisor")
 	unbind := withHealthPrincipal(h, session.Principal{Role: auth.RoleAdmin, ID: 11}, h.deviceUnbind)
-	for n := 0; n < 20; n++ {
+	for n := range 20 {
 		mustExec(t, pool, "UPDATE device SET old_id=1 WHERE device_id=1")
 		mustExec(t, pool, "UPDATE oldperson SET device_id=1 WHERE old_id=1")
 		code := fmt.Sprintf("RACE%d", n)
@@ -312,6 +312,12 @@ func TestArchitectureCareQueuePaginationAndDuty(t *testing.T) {
 	data = architectureBody(t, out)
 	if data["total"] != float64(5) || len(data["items"].([]any)) != 5 {
 		t.Fatalf("completed cases are not independently accessible: %+v", data)
+	}
+	// Verify the actual production read path, rather than a standalone
+	// test-only audit writer. Both successful pages must have committed audits.
+	var audits int
+	if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM care_access_audit WHERE admin_id=2 AND action='incident_list'").Scan(&audits); err != nil || audits != 2 {
+		t.Fatalf("incident list audit count=%d err=%v", audits, err)
 	}
 }
 

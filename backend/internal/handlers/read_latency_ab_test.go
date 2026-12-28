@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +66,7 @@ func TestReadLatencyAudit(t *testing.T) {
 		}
 	}
 	mustExec(t, pool, "UPDATE oldperson SET family_id=1 WHERE old_id=1")
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		mustExec(t, pool, "INSERT INTO message_outbox(topic,source_key,family_id,channel,recipient) VALUES('audit',?,1,'in_app','synthetic')", fmt.Sprint(i))
 	}
 	from := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
@@ -74,7 +74,7 @@ func TestReadLatencyAudit(t *testing.T) {
 		samples := make([]health.Sample, 200)
 		for i := range samples {
 			at := from.Add(time.Duration(start+i) * time.Second)
-			samples[i] = health.Sample{RecordID: fmt.Sprint(start + i), Source: "watch", SourceDevice: "AUDIT", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+			samples[i] = health.Sample{RecordID: fmt.Sprint(start + i), Source: "watch", SourceDevice: "AUDIT", Metric: "heart_rate", Semantics: "instant", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 		}
 		tx, e := pool.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if e != nil {
@@ -135,7 +135,7 @@ func TestReadLatencyAudit(t *testing.T) {
 	}
 	results := []result{}
 	measure := func(name, mode string, round, n int, op func() time.Duration) {
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			op()
 		}
 		runtime.GC()
@@ -147,7 +147,7 @@ func TestReadLatencyAudit(t *testing.T) {
 		}
 		runtime.ReadMemStats(&after)
 		sorted := append([]int64(nil), raw...)
-		sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+		slices.Sort(sorted)
 		p := func(q float64) float64 { return float64(sorted[int(math.Ceil(q*float64(n)))-1]) / 1e6 }
 		r := result{name, mode, round, n, p(.50), p(.95), p(.99), float64(sorted[n-1]) / 1e6, (after.TotalAlloc - before.TotalAlloc) / uint64(n), 0, raw}
 		results = append(results, r)

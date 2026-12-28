@@ -33,7 +33,7 @@ func TestSaveBatchInvalidatesDailyCacheByRevision(t *testing.T) {
 	sampleTime := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	sample := Sample{
 		RecordID: "dirty-cache-regression", Source: "sim", SourceDevice: "sim",
-		Metric: "heart_rate", Unit: "count/min", Value: Number(70),
+		Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)),
 		Start: sampleTime, End: sampleTime, Version: 1,
 	}
 	// A rollback cannot leak an invalidation or a sample.

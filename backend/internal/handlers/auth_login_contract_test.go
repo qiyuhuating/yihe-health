@@ -82,7 +82,7 @@ func TestNativeLoginResponseDoesNotExposeAccountDTOs(t *testing.T) {
 			t.Helper()
 			w := httptest.NewRecorder()
 			observability.Default.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
-			for _, line := range strings.Split(w.Body.String(), "\n") {
+			for line := range strings.SplitSeq(w.Body.String(), "\n") {
 				if value, ok := strings.CutPrefix(line, "yihe_session_lookup_total "); ok {
 					n, err := strconv.ParseFloat(value, 64)
 					if err != nil {

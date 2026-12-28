@@ -18,11 +18,12 @@ func (s *databaseService) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		response.JSON(w, 401, map[string]any{"message": "指标端点需要授权"})
 		return
 	}
-	observability.Default.Set("yihe_database_ready", boolNumber(s.api.Load() != nil))
+	configured := s.api.Load() != nil
+	ready := configured && !s.draining.Load()
+	observability.Default.Set("yihe_database_ready", boolNumber(ready))
 	// Legacy metric names remain for existing dashboards; there is no longer
 	// a second database or an asynchronous outbox consumer.
-	ready := s.api.Load() != nil
-	observability.Default.Set("yihe_analytics_configured", boolNumber(ready))
+	observability.Default.Set("yihe_analytics_configured", boolNumber(configured))
 	observability.Default.Set("yihe_analytics_ready", boolNumber(ready))
 	observability.Default.Set("yihe_analytics_outbox_pending", 0)
 	observability.Default.Set("yihe_analytics_outbox_sample_valid", boolNumber(ready))

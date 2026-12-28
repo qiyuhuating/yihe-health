@@ -13,11 +13,11 @@ func TestDailySeriesDifferential(t *testing.T) {
 	from := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	for _, metric := range []string{"heart_rate", "steps", "sleep_stage"} {
 		for _, semantics := range []string{"instant", "interval", "daily_total"} {
-			for trial := 0; trial < 100; trial++ {
+			for trial := range 100 {
 				var stream dailySeries
 				var samples []Sample
 				for i := 0; i < r.Intn(64); i++ {
-					s := Sample{Metric: metric, Semantics: semantics, Source: "watch", SourceDevice: "A", Unit: "count", Stage: "core", Start: from.Add(time.Duration(i) * time.Minute), End: from.Add(time.Duration(i+1) * time.Minute), Value: Number([]float64{0, math.Copysign(0, -1), 1, 100, 1e308, -1e308, math.NaN()}[r.Intn(7)]), Deleted: r.Intn(8) == 0}
+					s := Sample{Metric: metric, Semantics: semantics, Source: "watch", SourceDevice: "A", Unit: "count", Stage: "core", Start: from.Add(time.Duration(i) * time.Minute), End: from.Add(time.Duration(i+1) * time.Minute), Value: new([]float64{0, math.Copysign(0, -1), 1, 100, 1e308, -1e308, math.NaN()}[r.Intn(7)]), Deleted: r.Intn(8) == 0}
 					if r.Intn(15) == 0 {
 						s.Value = nil
 					}

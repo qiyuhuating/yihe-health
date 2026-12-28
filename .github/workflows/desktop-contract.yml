@@ -44,6 +44,6 @@ jobs:
       - name: Check native Tauri code against locked dependencies
         shell: pwsh
         run: |
-          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
           if ($LASTEXITCODE) { throw 'Rust toolchain setup failed' }
-          cargo +1.100.0 check --manifest-path desktop/Cargo.toml --locked
+          cargo +1.100.1 check --manifest-path desktop/Cargo.toml --locked

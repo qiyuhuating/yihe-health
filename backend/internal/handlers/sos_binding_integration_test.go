@@ -195,7 +195,7 @@ func TestSOSPersistenceRollbackLeavesNoPartialRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, 1))
+	d, err := devicerepo.LockDeviceRecord(ctx, tx, 1)
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)

@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"database/sql"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,7 +8,6 @@ import (
 
 	"yihe-care/internal/auth"
 	"yihe-care/internal/carepolicy"
-	"yihe-care/internal/carerepo"
 	"yihe-care/internal/careworkflow"
 	"yihe-care/internal/notify"
 	"yihe-care/internal/response"
@@ -104,22 +102,13 @@ func (h *Handler) careTransition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	tx, err := h.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-	if internalError(w, err) {
+	// The early role check preserves error ordering. This transaction
+	// independently holds the current duty through the state transition.
+	tx, lockedDuty, ok := h.beginCareRead(w, r, actor, carepolicy.Action(action))
+	if !ok {
 		return
 	}
 	defer tx.Rollback()
-	// The read-time role check is only for an early 403 response. Hold a
-	// shared duty lock through commit so a concurrent demotion cannot race
-	// this state transition.
-	lockedDuty, err := carerepo.LockDuty(ctx, tx, actor)
-	if internalError(w, err) {
-		return
-	}
-	if !carepolicy.Allowed(carepolicy.Duty(lockedDuty), carepolicy.Action(action)) {
-		response.JSON(w, http.StatusForbidden, map[string]any{"code": "ACCESS_DENIED", "message": "岗位无此操作权限"})
-		return
-	}
 	before, resolver, acknowledgedBy, err := careworkflow.LockedIncidentState(ctx, tx, id)
 	if err != nil {
 		if isNotFound(err) {
@@ -129,7 +118,7 @@ func (h *Handler) careTransition(w http.ResponseWriter, r *http.Request) {
 		response.Error500(w, ref())
 		return
 	}
-	if !carepolicy.AllowedForIncident(carepolicy.Duty(lockedDuty), carepolicy.Action(action), actor, acknowledgedBy) {
+	if !carepolicy.AllowedForIncident(lockedDuty, carepolicy.Action(action), actor, acknowledgedBy) {
 		response.JSON(w, http.StatusForbidden, map[string]any{"code": "ACCESS_DENIED", "message": "只能处理自己接单的照护任务"})
 		return
 	}

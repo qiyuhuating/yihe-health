@@ -20,14 +20,10 @@ const (
 	EpochExpired      Failure = "EPOCH_EXPIRED"
 )
 
-func MissingRow(err error) bool {
-	return errors.Is(err, sql.ErrNoRows)
-}
-
 // Authenticate reads the stored device record without opening its encrypted coordinates.
 func Authenticate(ctx context.Context, q db.RowQuerier, number, secret string) (*devicerepo.DeviceRecord, Failure, error) {
 	device, err := devicerepo.FindDeviceByNo(ctx, q, number)
-	if MissingRow(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, InvalidCredential, nil
 	}
 	if err != nil {
@@ -72,7 +68,7 @@ func LockAuthenticatedDevice(ctx context.Context, tx *sql.Tx, device *devicerepo
 	if err := devicerepo.LockResident(ctx, tx, owner); err != nil {
 		return nil, "", err
 	}
-	locked, err := devicerepo.ScanDeviceRecord(devicerepo.LockedDeviceRow(ctx, tx, device.ID))
+	locked, err := devicerepo.LockDeviceRecord(ctx, tx, device.ID)
 	if err != nil {
 		return nil, "", err
 	}

@@ -2,7 +2,7 @@ package health
 
 import (
 	"os"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 
@@ -83,7 +83,7 @@ func TestDailySetAB(t *testing.T) {
 			t.Fatal(arm, "unexpected statement counts", selects, updates)
 		}
 		stats := func(v []float64) (float64, float64, float64) {
-			sort.Float64s(v)
+			slices.Sort(v)
 			var sum float64
 			for _, n := range v {
 				sum += n

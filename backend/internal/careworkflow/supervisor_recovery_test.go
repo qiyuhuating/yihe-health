@@ -150,7 +150,7 @@ func TestSupervisorRecoveryAuditSurvivesMigrationRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range strings.Split(string(script), ";") {
+	for statement := range strings.SplitSeq(string(script), ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}

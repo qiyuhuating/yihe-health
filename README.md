@@ -116,11 +116,11 @@ flowchart LR
 
 MySQL 8.4 是**唯一生产业务数据库**，保存档案、会话、告警、健康数据、审计和图片。桌面程序在启动前校验 Go 程序 SHA-256；控制令牌只通过进程环境变量传递，不暴露给网页。桌面本地服务仅监听回环地址，不能直接供外部手表访问。
 
-服务的 `/healthz` 仅检查进程存活；`/api/v1/service/status` 才用于判断数据库就绪。具体信任边界、岗位授权和迁移设计见 [架构文档](docs/ARCHITECTURE.md)。
+服务的 `/healthz` 仅检查进程存活；`/readyz` 检查业务流量就绪状态，`/api/v1/service/status` 提供数据库及排空状态诊断。具体信任边界、岗位授权和迁移设计见 [架构文档](docs/ARCHITECTURE.md)。
 
 ## 开发与构建
 
-当前主分支为 `main`。Linux VPS 和 Windows WSL（包括 Codex）默认使用 Bash；通用开发要求 Node.js 26.x、Go 1.27.4，Rust 模块使用 Rust 1.100.0 或更高版本。WSL 建议将源码放在 Linux 文件系统（如 `~/projects`），避免在 `/mnt/c` 下安装大量依赖。
+当前主分支为 `main`。Linux VPS 和 Windows WSL（包括 Codex）默认使用 Bash；通用开发要求 Node.js 26.x、Go 1.27.4，Rust 模块使用 Rust 1.100.1 或更高版本。WSL 建议将源码放在 Linux 文件系统（如 `~/projects`），避免在 `/mnt/c` 下安装大量依赖。
 
 ```bash
 mkdir -p ~/projects

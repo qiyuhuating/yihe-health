@@ -62,7 +62,7 @@ func TestExistingOwnerRangeProvisionMigration(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		s := Sample{RecordID: "first", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: Number(70), Start: at, End: at, Version: 1}
+		s := Sample{RecordID: "first", Source: "sim", SourceDevice: "sim", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1}
 		got, _, err := SaveBatch(bounded, tx, Owner{OldID: v[0]}, []Sample{s})
 		if err == nil {
 			err = tx.Commit()

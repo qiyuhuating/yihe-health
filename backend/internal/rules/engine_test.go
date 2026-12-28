@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,13 +66,13 @@ func testBaselineSourceIdentity(t *testing.T, devicePrefix int) {
 		}
 		for i := range 20 {
 			at := now.Add(-time.Duration(i+30) * time.Hour)
-			save(t, p, health.Sample{RecordID: fmt.Sprintf("base-%d-%d", group, i), Source: identity[0], SourceDevice: identity[1], Metric: "heart_rate", Unit: "count/min", Value: health.Number(value), Start: at, End: at, Version: 1})
+			save(t, p, health.Sample{RecordID: fmt.Sprintf("base-%d-%d", group, i), Source: identity[0], SourceDevice: identity[1], Metric: "heart_rate", Unit: "count/min", Value: new(value), Start: at, End: at, Version: 1})
 		}
 	}
 	e := Engine{DB: p}
 	for i := range 3 {
 		at := now.Add(time.Duration(i) * time.Second)
-		save(t, p, health.Sample{RecordID: fmt.Sprint("current", i), Source: source, SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: health.Number(100), Start: at, End: at, Version: 1})
+		save(t, p, health.Sample{RecordID: fmt.Sprint("current", i), Source: source, SourceDevice: device, Metric: "heart_rate", Unit: "count/min", Value: new(float64(100)), Start: at, End: at, Version: 1})
 		if err := e.Device(ctx, 1, at.Add(time.Millisecond)); err != nil {
 			t.Fatal(err)
 		}
@@ -89,13 +90,13 @@ func TestBaselineStreakUsesDistinctObservationsAndRecovers(t *testing.T) {
 	historical := func(i int) health.Sample {
 		at := now.Add(-time.Duration(i+30) * time.Hour)
 		return health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min",
-			Value: health.Number(70), Start: at, End: at, Version: 1}
+			Value: new(float64(70)), Start: at, End: at, Version: 1}
 	}
-	for i := 0; i < 19; i++ {
+	for i := range 19 {
 		save(t, p, historical(i))
 	}
 	first := health.Sample{RecordID: "current0", Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate",
-		Unit: "count/min", Value: health.Number(100), Start: now, End: now, Version: 1}
+		Unit: "count/min", Value: new(float64(100)), Start: now, End: now, Version: 1}
 	save(t, p, first)
 	if err := e.Device(ctx, 1, now.Add(time.Millisecond)); err != nil {
 		t.Fatal(err)
@@ -132,7 +133,7 @@ func TestBaselineStreakUsesDistinctObservationsAndRecovers(t *testing.T) {
 		t.Fatal("repeated observation emitted again", count)
 	}
 	at := now.Add(2 * time.Second)
-	save(t, p, health.Sample{RecordID: "current2", Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(70), Start: at, End: at, Version: 2})
+	save(t, p, health.Sample{RecordID: "current2", Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 2})
 	if err := e.Device(ctx, 1, now.Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestBaselineCoverUsesIndexWithoutPayloadLookups(t *testing.T) {
 	p, now := seed(t)
 	for i := range 20 {
 		at := now.Add(-time.Duration(i+30) * time.Hour)
-		save(t, p, health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(70), Start: at, End: at, Version: 1})
+		save(t, p, health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "RULE001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(70)), Start: at, End: at, Version: 1})
 	}
 	args := []any{int64(1), int64(1), "heart_rate", "watch", baselineSourceKey("RULE001"), "watch", now.AddDate(0, 0, -7).UnixMicro(), now.Add(-15 * time.Minute).UnixMicro()}
 	var count, values int
@@ -176,10 +177,8 @@ func TestBaselineCoverUsesIndexWithoutPayloadLookups(t *testing.T) {
 				}
 			}
 		case []any:
-			for _, child := range value {
-				if covered(child) {
-					return true
-				}
+			if slices.ContainsFunc(value, covered) {
+				return true
 			}
 		}
 		return false
@@ -194,7 +193,7 @@ func TestNightActivityCounterResetAndConcurrentOfflineDedup(t *testing.T) {
 	e := Engine{DB: p}
 	for i, value := range []float64{1000, 5, 400} {
 		at := now.Add(time.Duration(i-12) * time.Minute)
-		save(t, p, health.Sample{RecordID: fmt.Sprint("steps", i), Source: "watch", SourceDevice: "RULE001", Metric: "steps", Semantics: "daily_total", Unit: "count", Value: health.Number(value), Start: at, End: at, Version: 1})
+		save(t, p, health.Sample{RecordID: fmt.Sprint("steps", i), Source: "watch", SourceDevice: "RULE001", Metric: "steps", Semantics: "daily_total", Unit: "count", Value: new(value), Start: at, End: at, Version: 1})
 	}
 	if err := e.Device(ctx, 1, now); err != nil {
 		t.Fatal(err)
@@ -208,8 +207,7 @@ func TestNightActivityCounterResetAndConcurrentOfflineDedup(t *testing.T) {
 	var wg sync.WaitGroup
 	fail := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() { defer wg.Done(); engine := Engine{DB: p}; fail <- engine.Device(ctx, 1, now) }()
+		wg.Go(func() { ; engine := Engine{DB: p}; fail <- engine.Device(ctx, 1, now) })
 	}
 	wg.Wait()
 	close(fail)
@@ -234,7 +232,7 @@ func TestNightActivityMonotonicAndIntervals(t *testing.T) {
 				if semantics == "interval" {
 					end = at.Add(30 * time.Second)
 				}
-				save(t, p, health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "RULE001", Metric: "steps", Semantics: semantics, Unit: "count", Value: health.Number(value), Start: at, End: end, Version: 1})
+				save(t, p, health.Sample{RecordID: fmt.Sprint(i), Source: "watch", SourceDevice: "RULE001", Metric: "steps", Semantics: semantics, Unit: "count", Value: new(value), Start: at, End: end, Version: 1})
 			}
 			e := Engine{DB: p}
 			for range 2 {

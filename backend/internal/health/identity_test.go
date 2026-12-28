@@ -18,7 +18,7 @@ func TestIdentityDigestEquivalent(t *testing.T) {
 	edge := []string{"", "simple", "quotes\"", "back\\slash", "escape\t\n\r", "<html>&", "中文手表", "\u2028", "\u2029", string([]byte{0xff, 0xfe}), "🙂", strings.Repeat("a", 5000)}
 	cases := 0
 	for _, e := range edge {
-		for i := 0; i < 4; i++ {
+		for i := range 4 {
 			o := Owner{OldID: int64(i - 3), Epoch: int64(i)}
 			if i%2 == 0 {
 				o.DeviceID = &device
@@ -38,7 +38,7 @@ func TestIdentityDigestEquivalent(t *testing.T) {
 		}
 	}
 	alphabet := []byte("abcABC019_@-:/ <>\\\"\n\t&")
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		s := make([]byte, random.Intn(90))
 		for j := range s {
 			s[j] = alphabet[random.Intn(len(alphabet))]

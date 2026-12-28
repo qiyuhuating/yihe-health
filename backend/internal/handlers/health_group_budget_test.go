@@ -9,7 +9,7 @@ func TestHealthGroupBudgetMeasuredCosts(t *testing.T) {
 	now := time.Now()
 	var b healthGroupBudget
 	fast := healthGroupTiming{units: 128, hold: 9 * time.Millisecond, commit: 3 * time.Millisecond, history: 2 * time.Millisecond, preflight: 2 * time.Millisecond}
-	for i := 0; i < groupMinObservations-1; i++ {
+	for range groupMinObservations - 1 {
 		b.observe(now, false, fast)
 	}
 	if b.allow(now, 128, 256) {

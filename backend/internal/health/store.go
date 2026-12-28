@@ -58,6 +58,7 @@ func SaveBatch(ctx context.Context, tx *sql.Tx, o Owner, samples []Sample) (int6
 type PreparedBatch struct {
 	input                               []preparedSample
 	minimumVersion                      int64
+	payloadBytes                        int // sum of immutable canonical payload lengths
 	requireAllNew                       bool
 	projectionBefore, projectionThrough int64
 	prepared                            ownerPreparation
@@ -81,6 +82,7 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 	input := make([]preparedSample, 0, len(samples))
 	values := make([]float64, len(samples))
 	minimumVersion := samples[0].Version
+	payloadBytes := 0
 	// Modest chunks reduce repeated growth for ordinary records. An oversized
 	// allocation is not retained for subsequent records.
 	var arena []byte
@@ -125,8 +127,9 @@ func prepareBatch(samples []Sample, device *string) (PreparedBatch, error) {
 		// for committed projections, but never retain caller metadata.
 		s.Metadata = nil
 		input = append(input, preparedSample{payload: b, sample: s})
+		payloadBytes += len(b)
 	}
-	return PreparedBatch{input: input, minimumVersion: minimumVersion}, nil
+	return PreparedBatch{input: input, minimumVersion: minimumVersion, payloadBytes: payloadBytes}, nil
 }
 
 // ownerPreparation is a one-shot, nonauthoritative identity plan. It does not
@@ -136,7 +139,7 @@ type ownerPreparation struct {
 	oldID, deviceID, epoch int64
 	hasDevice              bool
 	ids                    []any
-	seen                   map[string]uint8
+	seen                   map[[32]byte]uint8
 }
 
 func (p *ownerPreparation) matches(o Owner) bool {
@@ -148,16 +151,16 @@ func (p *ownerPreparation) matches(o Owner) bool {
 // SaveProtected must still receive the authoritative, revalidated owner.
 func (batch *PreparedBatch) PrepareOwner(o Owner) {
 	p := ownerPreparation{oldID: o.OldID, epoch: o.Epoch,
-		ids: make([]any, 1, len(batch.input)+1), seen: make(map[string]uint8, len(batch.input))}
+		ids: make([]any, 1, len(batch.input)+1), seen: make(map[[32]byte]uint8, len(batch.input))}
 	if o.DeviceID != nil {
 		p.hasDevice, p.deviceID = true, *o.DeviceID
 	}
 	assignBatchIdentities(o, batch.input)
 	for i := range batch.input {
 		item := &batch.input[i]
-		if _, exists := p.seen[item.id]; !exists {
+		if _, exists := p.seen[item.key]; !exists {
 			p.ids = append(p.ids, item.key[:])
-			p.seen[item.id] = 0
+			p.seen[item.key] = uint8(i + 1)
 		}
 	}
 	batch.prepared = p
@@ -195,7 +198,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		batch.PrepareOwner(o)
 	}
 	ids, seen := batch.prepared.ids, batch.prepared.seen
-	// Selection mutates the map, and even a rolled-back save consumes its plan.
+	// Even a rolled-back save consumes its request-local identity plan.
 	batch.prepared = ownerPreparation{}
 	trace := observability.TransactionTraceFrom(ctx)
 	started := trace.Start()
@@ -205,12 +208,11 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		return 0, 0, err
 	}
 	started = trace.Start()
-	previous, err := loadStoredSamples(ctx, tx, ids, batch.minimumVersion, o.OldID, box)
+	previous, err := loadStoredSamples(ctx, tx, ids, input, seen, batch.minimumVersion, o.OldID, box)
 	trace.End("health_sample_lookup", started)
 	if err != nil {
 		return 0, 0, err
 	}
-	existingOnly := existingUpdateEnabled(ctx) && len(previous) == len(ids)-1
 	started = trace.Start()
 	selection, err := selectBatch(input, previous, seen)
 	trace.End("health_selection", started)
@@ -233,7 +235,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 		return selection.cursor, selection.duplicates, nil
 	}
 	started = trace.Start()
-	revision, err := clock.reserve(ctx, tx, o.OldID, len(selection.events))
+	revision, err := clock.allocate(ctx, tx, len(selection.events))
 	trace.End("health_revision_reserve", started)
 	if err != nil {
 		return 0, 0, err
@@ -256,7 +258,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	var previousSeries seriesArgs
 	var sourceArg, deviceArg, metricArg, semanticsArg any
 	first := true
-	for _, index := range pageLocalityOrder(ctx, input, selection.final) {
+	for _, index := range selection.final {
 		item := &input[index]
 		s := &item.sample
 		series := seriesArgs{s.Source, s.SourceDevice, s.Metric, s.Semantics}
@@ -264,28 +266,15 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 			sourceArg, deviceArg, metricArg, semanticsArg = s.Source, s.SourceDevice, s.Metric, s.Semantics
 			previousSeries, first = series, false
 		}
-		if existingOnly {
-			var payload any
-			if box == nil && item.payload != nil {
-				payload = string(item.payload)
-			}
-			args = append(args, item.id, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
-		} else {
-			payload := nullJSON
-			if box == nil {
-				payload = json.RawMessage(item.payload)
-			}
-			args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
+		payload := nullJSON
+		if box == nil {
+			payload = json.RawMessage(item.payload)
 		}
+		args = append(args, item.key[:], ownerID, o.DeviceID, epoch, s.Version, item.revision, payload, reference, sourceArg, deviceArg, metricArg, semanticsArg, s.Start.UnixMicro(), s.End.UnixMicro(), s.Deleted)
 	}
 	started = trace.Start()
-	if existingOnly {
-		err = executeExistingUpdate(ctx, tx, args, len(selection.final))
-		trace.End("health_current_update", started)
-	} else {
-		_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
-		trace.End("health_current_upsert", started)
-	}
+	_, err = tx.ExecContext(ctx, batchSQL(batchUpsert, len(selection.final)), args...)
+	trace.End("health_current_upsert", started)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -314,7 +303,7 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 	// Daily projections are versioned by the committed owner clock.
 	// Invalidation is implicit: no daily row is locked or rewritten here.
 	started = trace.Start()
-	err = clock.reserveNext(ctx, tx, o.OldID, revision)
+	err = clock.publish(ctx, tx, o.OldID, revision)
 	trace.End("health_revision_refill", started)
 	if err != nil {
 		return 0, 0, err
@@ -327,6 +316,18 @@ func (batch *PreparedBatch) saveProtected(ctx context.Context, tx *sql.Tx, o Own
 // prepared by SaveProtected. Publish it only after the caller's commit succeeds.
 func (batch *PreparedBatch) StatisticsProjectionRange() (int64, int64) {
 	return batch.projectionBefore, batch.projectionThrough
+}
+
+// StatisticsProjectionSources visits the prepared batch's source identities.
+// Include duplicate-only series so their committed owner revision can advance.
+// The iterator exposes no mutable samples or caller-owned metadata.
+func (batch *PreparedBatch) StatisticsProjectionSources(yield func(source, device string) bool) {
+	for i := range batch.input {
+		s := &batch.input[i].sample
+		if !yield(s.Source, s.SourceDevice) {
+			return
+		}
+	}
 }
 
 // StatisticsProjectionChanges returns a read-only view of the accepted
@@ -456,7 +457,7 @@ func appendChangeRows(args []any, o Owner, input []preparedSample, events []uint
 	return args, history, nil
 }
 
-func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersion, owner int64, box *securestore.Box) (map[string]storedSample, error) {
+func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, input []preparedSample, slots map[[32]byte]uint8, minimumVersion, owner int64, box *securestore.Box) ([]storedSample, error) {
 	// Older stored versions cannot require equality/conflict comparison against
 	// any input in this batch. Keep their metadata but avoid serializing and
 	// transferring the JSON under the owner lock. Equal/newer versions retain
@@ -466,17 +467,27 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersio
 	if err != nil {
 		return nil, err
 	}
-	previous := make(map[string]storedSample, len(ids)-1)
-	var id string
+	previous := make([]storedSample, len(input))
+	var key sql.RawBytes
 	var version, revision int64
 	var raw sql.RawBytes
 	var cipher sql.NullString
 	var scratch []byte
 	for rows.Next() {
-		if err = rows.Scan(&id, &version, &revision, &raw, &cipher); err != nil {
+		if err = rows.Scan(&key, &version, &revision, &raw, &cipher); err != nil {
 			break
 		}
-		item := storedSample{version: version, revision: revision}
+		if len(key) != 32 {
+			err = errors.New("invalid stored sample identity width")
+			break
+		}
+		slot := slots[[32]byte(key)]
+		if slot == 0 || previous[slot-1].exists {
+			err = errors.New("unexpected stored sample identity")
+			break
+		}
+		id := input[slot-1].id
+		item := storedSample{version: version, revision: revision, exists: true}
 		stored := ProjectionPayload{JSON: raw}
 		if cipher.Valid {
 			stored.Cipher = &cipher.String
@@ -496,7 +507,7 @@ func loadStoredSamples(ctx context.Context, tx *sql.Tx, ids []any, minimumVersio
 		if err != nil {
 			break
 		}
-		previous[id] = item
+		previous[slot-1] = item
 	}
 	if err == nil {
 		err = rows.Err()

@@ -14,7 +14,7 @@ func TestLargeSleepPackedOrder(t *testing.T) {
 	samples := make([]Sample, 8192)
 	for i := range samples {
 		at := from.Add(time.Duration(i/3)*time.Second + time.Duration(i%3)*time.Nanosecond)
-		samples[i] = Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: Number(0), Start: at, End: at.Add(time.Duration(1+i%7) * time.Second), Stage: []string{"core", "deep", "awake", "in_bed"}[i%4], Deleted: i%17 == 0}
+		samples[i] = Sample{Metric: "sleep_stage", Source: "watch", SourceDevice: "A", Semantics: "interval", Unit: "min", Value: new(float64(0)), Start: at, End: at.Add(time.Duration(1+i%7) * time.Second), Stage: []string{"core", "deep", "awake", "in_bed"}[i%4], Deleted: i%17 == 0}
 	}
 	want, err := Aggregate(samples, from, to)
 	if err != nil {

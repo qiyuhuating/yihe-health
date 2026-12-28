@@ -16,7 +16,7 @@ func TestDeferredCoreAdvancePreservesCommitOrder(t *testing.T) {
 	seedDevice(t, pool)
 	h := testHandler(t, pool)
 	at := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
-	s := health.Sample{RecordID: "projection", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: health.Number(72), Start: at, End: at, Version: 1}
+	s := health.Sample{RecordID: "projection", Source: "watch", SourceDevice: "WATCH001", Metric: "heart_rate", Unit: "count/min", Value: new(float64(72)), Start: at, End: at, Version: 1}
 	req := map[string]any{"deviceNo": "WATCH001", "secret": testSecret, "bindingVersion": 1, "samples": []health.Sample{s}}
 	write := func() {
 		t.Helper()
@@ -49,10 +49,10 @@ func TestDeferredCoreAdvancePreservesCommitOrder(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker not started")
 	}
-	s.Version, s.Value = 2, health.Number(80)
+	s.Version, s.Value = 2, new(float64(80))
 	req["samples"] = []health.Sample{s}
 	write()
-	s.Version, s.Value = 3, health.Number(92)
+	s.Version, s.Value = 3, new(float64(92))
 	req["samples"] = []health.Sample{s}
 	write()
 	latest, err := health.StatisticsRevision(t.Context(), pool, 1)

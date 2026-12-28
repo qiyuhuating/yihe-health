@@ -73,6 +73,8 @@ func TestValidateRejectsUnusableConfigurations(t *testing.T) {
 		{"配置 DSN 缺密钥必须报错（memory 后端也一样）", "memory", "", "yihe@tcp(mysql.local:3306)/yihe", true},
 		{"配置 DSN 非法密钥必须报错", "memory", "not-base64!!", "yihe@tcp(mysql.local:3306)/yihe", true},
 		{"配置 DSN 且密钥合法通过", "memory", validKey, "yihe@tcp(mysql.local:3306)/yihe", false},
+		{"database and MySQL valid key", "database", validKey, "yihe@tcp(mysql.local:3306)/yihe", false},
+		{"database and MySQL invalid key", "database", "not-base64!!", "yihe@tcp(mysql.local:3306)/yihe", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := Config{SessionBackend: test.backend, DataKey: test.key, MySQLDSN: test.dsn}

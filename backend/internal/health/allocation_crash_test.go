@@ -36,7 +36,7 @@ func crashSamples(round int) []Sample {
 	out := make([]Sample, crashBatch)
 	for i := range out {
 		ts := at.Add(time.Duration(block*crashBatch+i) * time.Second)
-		out[i] = Sample{RecordID: fmt.Sprintf("%d:%d", block, i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: Number(float64(60 + (i+version)%31)), Start: ts, End: ts, Version: int64(version)}
+		out[i] = Sample{RecordID: fmt.Sprintf("%d:%d", block, i), Source: "watch", SourceDevice: "A", Metric: "heart_rate", Unit: "count/min", Value: new(float64(60 + (i+version)%31)), Start: ts, End: ts, Version: int64(version)}
 	}
 	return out
 }

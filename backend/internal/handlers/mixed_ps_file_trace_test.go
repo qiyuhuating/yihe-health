@@ -13,7 +13,7 @@ import (
 func configureMixedPSFileTrace(t *testing.T, db *sql.DB) {
 	t.Helper()
 	if os.Getenv("MIXED_PS_FILE_MODE") != "1" {
-		if os.Getenv("MIXED_PS_FILE_TRACE") != "" {
+		if os.Getenv("MIXED_PS_FILE_TRACE") != "" || os.Getenv("MIXED_PS_PARENT_TRACE") == "1" {
 			t.Fatal("trace requires MIXED_PS_FILE_MODE=1")
 		}
 		return
@@ -28,6 +28,16 @@ func configureMixedPSFileTrace(t *testing.T, db *sql.DB) {
 		"UPDATE performance_schema.setup_consumers SET ENABLED='NO' WHERE NAME IN ('events_waits_history','events_statements_history')",
 	} {
 		if _, err := db.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if os.Getenv("MIXED_PS_PARENT_TRACE") == "1" {
+		if os.Getenv("MIXED_PS_FILE_TRACE") == "" {
+			t.Fatal("parent trace requires an output path")
+		}
+		// Only binlog synchronization waits: avoid the very high-frequency
+		// InnoDB latch instruments and keep both pressure arms identical.
+		if _, err := db.ExecContext(t.Context(), "UPDATE performance_schema.setup_instruments SET ENABLED='YES',TIMED='YES' WHERE NAME LIKE 'wait/synch/cond/sql/MYSQL_BIN_LOG::%' OR NAME LIKE 'wait/synch/mutex/sql/MYSQL_BIN_LOG::%'"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -72,13 +82,17 @@ func beginMixedPSFileTrace(t *testing.T, db *sql.DB) string {
 }
 
 type mixedPSEvent struct {
-	Kind      string `json:"kind"`
-	Thread    uint64 `json:"thread"`
-	Event     string `json:"event"`
-	Operation string `json:"operation,omitempty"`
-	Start     uint64 `json:"start_ps"`
-	End       uint64 `json:"end_ps"`
-	Bytes     uint64 `json:"bytes,omitempty"`
+	EventID    uint64 `json:"event_id"`
+	ParentID   uint64 `json:"parent_id,omitempty"`
+	ParentType string `json:"parent_type,omitempty"`
+	ThreadType string `json:"thread_type,omitempty"`
+	Kind       string `json:"kind"`
+	Thread     uint64 `json:"thread"`
+	Event      string `json:"event"`
+	Operation  string `json:"operation,omitempty"`
+	Start      uint64 `json:"start_ps"`
+	End        uint64 `json:"end_ps"`
+	Bytes      uint64 `json:"bytes,omitempty"`
 }
 
 func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
@@ -95,13 +109,13 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE performance_schema.setup_consumers SET ENABLED='NO' WHERE NAME IN ('events_waits_history_long','events_statements_history_long')"); err != nil {
 		t.Fatal(err)
 	}
-	var start, end uint64
-	if err := db.QueryRowContext(t.Context(), `SELECT MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_begin'" THEN TIMER_END END), MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_end'" THEN TIMER_START END) FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE()`).Scan(&start, &end); err != nil || end <= start {
-		t.Fatalf("missing trace markers: start=%d end=%d err=%v", start, end, err)
-	}
 	var wc, sc, wl, sl uint64
 	if err := db.QueryRowContext(t.Context(), `SELECT (SELECT COUNT(*) FROM performance_schema.events_waits_history_long), (SELECT COUNT(*) FROM performance_schema.events_statements_history_long), @@performance_schema_events_waits_history_long_size, @@performance_schema_events_statements_history_long_size`).Scan(&wc, &sc, &wl, &sl); err != nil || wc >= wl || sc >= sl {
 		t.Fatalf("history coverage unavailable or ring full: waits=%d/%d statements=%d/%d err=%v", wc, wl, sc, sl, err)
+	}
+	var start, end uint64
+	if err := db.QueryRowContext(t.Context(), `SELECT MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_begin'" THEN TIMER_END END), MAX(CASE WHEN SQL_TEXT="SELECT 'yihe_ps_end'" THEN TIMER_START END) FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE()`).Scan(&start, &end); err != nil || end <= start {
+		t.Fatalf("missing trace markers: start=%d end=%d err=%v", start, end, err)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -117,7 +131,7 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 		defer rows.Close()
 		for rows.Next() {
 			v := mixedPSEvent{Kind: kind}
-			if err := rows.Scan(&v.Thread, &v.Event, &v.Operation, &v.Start, &v.End, &v.Bytes); err != nil {
+			if err := rows.Scan(&v.Thread, &v.Event, &v.Operation, &v.Start, &v.End, &v.Bytes, &v.EventID, &v.ParentID, &v.ParentType, &v.ThreadType); err != nil {
 				t.Fatal(err)
 			}
 			if err := enc.Encode(v); err != nil {
@@ -128,11 +142,18 @@ func endMixedPSFileTrace(t *testing.T, db *sql.DB, path string) {
 			t.Fatal(err)
 		}
 	}
-	capture("commit", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/commit' AND TIMER_START<? AND TIMER_END>?`, end, start)
+	capture("commit", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0,EVENT_ID,0,'','' FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/commit' AND TIMER_START<? AND TIMER_END>?`, end, start)
 	// Export only statement labels, never SQL text or sample payload.
-	capture("current_upsert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_sample(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
-	capture("history_insert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0 FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_change(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
-	capture("file", `SELECT THREAD_ID,EVENT_NAME,OPERATION,TIMER_START,TIMER_END,COALESCE(NUMBER_OF_BYTES,0) FROM performance_schema.events_waits_history_long WHERE EVENT_NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog') AND OPERATION IN ('sync','write') AND TIMER_START IS NOT NULL AND TIMER_END IS NOT NULL`)
+	capture("current_upsert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0,EVENT_ID,0,'','' FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_sample(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
+	capture("history_insert", `SELECT THREAD_ID,EVENT_NAME,'',TIMER_START,TIMER_END,0,EVENT_ID,0,'','' FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA=DATABASE() AND EVENT_NAME='statement/sql/insert' AND SQL_TEXT LIKE 'INSERT INTO health_change(%' AND TIMER_START<? AND TIMER_END>?`, end, start)
+	// Parent IDs join native events without comparing the statement and
+	// wait timer origins. Thread type distinguishes observed background I/O.
+	const waitFields = `SELECT w.THREAD_ID,w.EVENT_NAME,w.OPERATION,w.TIMER_START,w.TIMER_END,COALESCE(w.NUMBER_OF_BYTES,0),w.EVENT_ID,COALESCE(w.NESTING_EVENT_ID,0),COALESCE(w.NESTING_EVENT_TYPE,''),COALESCE(t.TYPE,'') FROM performance_schema.events_waits_history_long w LEFT JOIN performance_schema.threads t ON t.THREAD_ID=w.THREAD_ID WHERE w.TIMER_START IS NOT NULL AND w.TIMER_END IS NOT NULL AND `
+	capture("file", waitFields+`w.EVENT_NAME IN ('wait/io/file/innodb/innodb_log_file','wait/io/file/innodb/innodb_dblwr_file','wait/io/file/innodb/innodb_data_file','wait/io/file/sql/binlog') AND w.OPERATION IN ('sync','write')`)
+	if os.Getenv("MIXED_PS_PARENT_TRACE") == "1" {
+		capture("wait", waitFields+`(w.EVENT_NAME LIKE 'wait/synch/cond/sql/MYSQL_BIN_LOG::%' OR w.EVENT_NAME LIKE 'wait/synch/mutex/sql/MYSQL_BIN_LOG::%')`)
+	}
+
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}

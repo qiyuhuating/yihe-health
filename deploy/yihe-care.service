@@ -12,7 +12,8 @@ EnvironmentFile=/etc/yihe/yihe.env
 ExecStart=/opt/yihe/bin/yihe-server
 Restart=always
 RestartSec=5s
-TimeoutStopSec=20s
+# Allow 10s HTTP draining + 20s database cleanup, plus scheduler margin.
+TimeoutStopSec=35s
 StateDirectory=yihe
 NoNewPrivileges=true
 PrivateTmp=true

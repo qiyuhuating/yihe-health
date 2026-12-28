@@ -76,8 +76,7 @@ func jsonTypeSchema(t reflect.Type, stack map[reflect.Type]bool) (object, error)
 	case reflect.Struct:
 		properties := object{}
 		required := []string{}
-		for i := 0; i < t.NumField(); i++ {
-			field := t.Field(i)
+		for field := range t.Fields() {
 			if field.PkgPath != "" {
 				continue
 			}

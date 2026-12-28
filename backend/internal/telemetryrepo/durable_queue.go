@@ -53,7 +53,7 @@ func LockDurableBatch(ctx context.Context, tx *sql.Tx, limit int) ([]DurableItem
 	}
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id,device_id,elder_id,binding_epoch,payload,next_retry_at,attempts
-		 FROM telemetry_inbox WHERE status='pending'
+		 FROM telemetry_inbox FORCE INDEX(idx_telemetry_inbox_pending) WHERE status='pending'
 		 ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`, limit)
 	if err != nil {
 		return nil, err

@@ -14,7 +14,7 @@ func TestFastEvidenceByteExact(t *testing.T) {
 	p, in := Default(), benchmarkInput()
 	numbers := []float64{math.Copysign(0, -1), 0, 1, -1, 1e-9, 1e-7, 1e-6, 1e20, 1e21, 1e23, 1e26, math.MaxFloat64, math.SmallestNonzeroFloat64, 1.23456, -193.5, float64(math.MaxInt64)}
 	sources := []string{"watch", "记录-1", "watch\\escape", "quote\"", "\u2028", "a&b", string([]byte{0xff, 0xfe}), "<tag>"}
-	for i := 0; i < 12000; i++ {
+	for i := range 12000 {
 		n := numbers[i%len(numbers)]
 		in.Heart.Value = n
 		in.Blood.Value = n
