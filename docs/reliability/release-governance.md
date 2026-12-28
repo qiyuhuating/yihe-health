@@ -71,7 +71,7 @@ URL 必须为 HTTPS；传入摘要须与版本清单一致，并在解压和执�
 不得把签名查询参数写入源码或证据。解压脚本支持 Windows 长路径，并校验全部文件 CRC；
 中断后保留目录供排查，重新执行应选用新的空目标目录。
 
-`scripts/reliability/release-gate.py` 对正式候选独立检查 UI、Go 1.27.4、手表协议与真实
+`scripts/reliability/release-gate.py` 对正式候选独立检查 UI、Go 1.27.5、手表协议与真实
 后端联调、原生 HAP、模拟器协议、Windows sidecar、实际 Tauri 构建和安装/卸载测试、
 部署合同及漏洞扫描。另查两项 CodeQL 结果。每项必需 job 必须在最新运行 attempt 中
 明确完成且成功，不能由聚合 job 的绿色状态代替，也不接受 skipped/cancelled。
