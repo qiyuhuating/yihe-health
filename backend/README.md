@@ -6,7 +6,7 @@ Go 服务端负责业务 API、设备鉴权与遥测、会话/权限、照护任
 
 ## 技术栈与代码结构
 
-Go 模块名为 `yihe-care`，使用 Go 1.27.4；HTTP 层基于标准库 `net/http`，MySQL 使用 `database/sql` 和 `go-sql-driver/mysql`。不依赖 PostgreSQL、S3 或外部队列。
+Go 模块名为 `yihe-care`，使用 Go 1.27.5；HTTP 层基于标准库 `net/http`，MySQL 使用 `database/sql` 和 `go-sql-driver/mysql`。不依赖 PostgreSQL、S3 或外部队列。
 
 | 目录 / 入口 | 职责说明 |
 | --- | --- |

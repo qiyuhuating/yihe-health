@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"strings"
 	"time"
 
 	"yihe-care/internal/db"
@@ -81,10 +82,11 @@ func (h *Handler) refreshDirtyDaily(ctx context.Context) error {
 // Single-table UPDATE: MySQL evaluates assignments left to right. Clear the
 // token against the original sent state, then change status. All predicates
 // are evaluated by the database, not against an unlocked Go-side snapshot.
-// Cancellation wins over expiry, expiry over retry, with one statement clock.
-const commandBindingValid = `EXISTS(SELECT 1 FROM device d
+// Cancellation wins over expiry, expiry over retry, with one maintenance-tick clock.
+const commandBindingQuery = `EXISTS(SELECT 1 FROM device d
  WHERE d.device_id=device_command.device_id AND d.old_id=device_command.old_id
- AND d.health_epoch=device_command.epoch AND d.status<>0)`
+ AND d.health_epoch=device_command.epoch AND d.status<>0`
+const commandBindingValid = commandBindingQuery + ")"
 const commandExpired = `(expires_at<=CURRENT_TIMESTAMP(6) OR
  (status='sent' AND retry_at<=CURRENT_TIMESTAMP(6) AND attempts>=max_attempts))`
 const commandRetryDue = `(status='sent' AND retry_at<=CURRENT_TIMESTAMP(6)
@@ -94,15 +96,87 @@ const commandRetryDue = `(status='sent' AND retry_at<=CURRENT_TIMESTAMP(6)
 const commandMaintenanceDue = `status IN ('pending','sent') AND
  (NOT ` + commandBindingValid + ` OR ` + commandExpired + ` OR ` + commandRetryDue + `)`
 
-const maintainDeviceCommandsSQL = `UPDATE device_command SET
+const maintainDeviceCommandsSQL = `UPDATE device_command FORCE INDEX(PRIMARY) SET
  delivery_token=CASE WHEN ` + commandRetryDue + ` AND ` + commandBindingValid + ` THEN NULL ELSE delivery_token END,
  status=CASE WHEN NOT ` + commandBindingValid + ` THEN 'cancelled'
  WHEN ` + commandExpired + ` THEN 'timeout' ELSE 'pending' END
  WHERE ` + commandMaintenanceDue
 
+// The update must use a current, locking read of the device, not a repeatable
+// read snapshot from before an ACK or rebind. The device keys are prelocked
+// below, so this read cannot invert the device/command lock order.
+var maintainDeviceCommandsAtSQL = strings.ReplaceAll(
+	strings.ReplaceAll(maintainDeviceCommandsSQL, commandBindingValid, commandBindingQuery+" FOR SHARE)"),
+	"CURRENT_TIMESTAMP(6)", "?")
+
+// The initial probe selects candidates without locking command index records.
+// ACK, pull, and profile updates lock the device before touching commands.
+// Lock the same device records in ascending order before any command write,
+// otherwise a status-index scan can deadlock with an ACK holding the primary
+// command record. Lock missing device keys as well (orphan cancellation).
+// Revalidate every transition under these locks and keep the complete tick
+// atomic, even when a bounded SQL parameter batch is needed.
 func (h *Handler) maintainDeviceCommands(ctx context.Context) error {
-	_, err := h.DB.ExecContext(ctx, maintainDeviceCommandsSQL)
-	return err
+	var cutoff time.Time
+	var devices, commands []any
+	var previous int64
+	err := db.QueryEach(ctx, h.DB, func(rows *sql.Rows) error {
+		var deviceID, commandID int64
+		if err := rows.Scan(&deviceID, &commandID, &cutoff); err != nil {
+			return err
+		}
+		if len(devices) == 0 || previous != deviceID {
+			devices = append(devices, deviceID)
+			previous = deviceID
+		}
+		commands = append(commands, commandID)
+		return nil
+	}, "SELECT device_id,id,CURRENT_TIMESTAMP(6) FROM device_command WHERE "+commandMaintenanceDue+" ORDER BY device_id,id")
+	if err != nil {
+		return err
+	}
+	if len(commands) == 0 {
+		return nil
+	}
+
+	// Selection is outside the transaction: a repeatable-read snapshot
+	// established before waiting on a rebind could otherwise see its old
+	// epoch even after the device record lock has been acquired.
+	tx, err := h.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// All candidates are locked before any UPDATE. A newly due command is
+	// eligible on the next tick; no unlocked device is updated by this tick.
+	const batchSize = 256
+	for start := 0; start < len(devices); start += batchSize {
+		batch := devices[start:min(start+batchSize, len(devices))]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		err = db.QueryEach(ctx, tx, func(rows *sql.Rows) error {
+			var id int64
+			return rows.Scan(&id)
+		}, "SELECT device_id FROM device FORCE INDEX(PRIMARY) WHERE device_id IN ("+placeholders+") ORDER BY device_id FOR UPDATE", batch...)
+		if err != nil {
+			return err
+		}
+	}
+	// A single database clock for every batch; no conditional transition
+	// can observe a different deadline solely because its device sorts later.
+	clockArgs := make([]any, strings.Count(maintainDeviceCommandsAtSQL, "?"))
+	for i := range clockArgs {
+		clockArgs[i] = cutoff
+	}
+	for start := 0; start < len(commands); start += batchSize {
+		batch := commands[start:min(start+batchSize, len(commands))]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		_, err = tx.ExecContext(ctx, maintainDeviceCommandsAtSQL+" AND id IN ("+placeholders+")", append(clockArgs, batch...)...)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (h *Handler) RunCapabilities(ctx context.Context) {

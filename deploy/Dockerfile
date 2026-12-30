@@ -5,7 +5,7 @@ RUN npm ci --no-audit --no-fund
 COPY ["frontend/", "./"]
 RUN npm run lint && npm run test && npm run typecheck && npm run build
 
-FROM golang:1.27.4-bookworm AS backend
+FROM golang:1.27.5-bookworm AS backend
 WORKDIR /src
 COPY ["backend/go.mod", "backend/go.sum", "./"]
 RUN go mod download

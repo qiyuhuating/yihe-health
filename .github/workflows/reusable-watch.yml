@@ -181,7 +181,7 @@ jobs:
           cache-dependency-path: YiheWatch/package-lock.json
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache-dependency-path: backend/go.sum
       - name: Exercise production watch protocol against disposable Go/MySQL
         shell: bash
